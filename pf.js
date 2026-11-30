@@ -1044,8 +1044,22 @@
         }, 'Lançar', 480);
     },
     extratoForm() {
-      modal('Lançar no extrato bancário', campo('Data', inp('kpfData', hoje(), 'date')) + (dadosAtual().bancos.length ? campo('Banco', sel('kpfBkSel', dadosAtual().bancos.map(b => [b.id, b.nome]), ST.bancoSel || dadosAtual().bancos[0].id)) : campo('Banco / conta', inp('kpfBanco', '', 'text', 'maxlength="60"'))) + campo('Histórico', inp('kpfHist', '', 'text', 'maxlength="140"')) + campo('Tipo', sel('kpfTipo', [['sai', 'Saída (pagamento)'], ['ent', 'Entrada (recebimento)']], 'sai')) + campo('Valor (R$)', inp('kpfValor', '', 'text', 'inputmode="decimal"')),
-        m => { const v = num(val(m, 'kpfValor')); if (!val(m, 'kpfData') || !(v > 0)) { root.toast('Informe a data e um valor maior que zero.', 'err'); return false; } const dd = dadosAtual(); dd.extrato.push({ id: uid(), criado: Date.now(), data: val(m, 'kpfData'), banco: ((dd.bancos.find(b => b.id === val(m, 'kpfBkSel')) || {}).nome || (val(m, 'kpfBanco') || '').trim()), bancoId: val(m, 'kpfBkSel') || '', hist: (val(m, 'kpfHist') || '').trim(), valor: val(m, 'kpfTipo') === 'sai' ? -v : v, baixa: null, classe: null }); const nb0 = baixaAutomatica(dd); if (nb0) root.toast(nb0 + ' baixa(s) automática(s).', 'ok'); gravarDados(ST.pf, dd); render(); });
+      // 30/11/2026 (pedido do dono): já pergunta A QUEM paga / DE QUEM recebe e o TIPO de gasto/receita; com o tipo escolhido, a linha já sai classificada
+      const m = modal('Lançar no extrato bancário', campo('Data', inp('kpfData', hoje(), 'date')) + (dadosAtual().bancos.length ? campo('Banco', sel('kpfBkSel', dadosAtual().bancos.map(b => [b.id, b.nome]), ST.bancoSel || dadosAtual().bancos[0].id)) : campo('Banco / conta', inp('kpfBanco', '', 'text', 'maxlength="60"'))) + campo('Tipo', sel('kpfTipo', [['sai', 'Saída (pagamento)'], ['ent', 'Entrada (recebimento)']], 'sai'))
+        + '<div id="kpfQuemSaiBox">' + campo('A quem pago', inp('kpfQuemSai', '', 'text', 'maxlength="100" list="kpfDLFor" autocomplete="off"') + datalistTerc('kpfDLFor', 'fornecedor')) + campo('Tipo de gasto', selTipo('kpfCatSai', 'gasto', ''), 'Opcional: escolhendo, a linha já fica classificada.') + '</div>'
+        + '<div id="kpfQuemEntBox" style="display:none">' + campo('De quem recebo', inp('kpfQuemEnt', '', 'text', 'maxlength="100" list="kpfDLCli" autocomplete="off"') + datalistTerc('kpfDLCli', 'cliente')) + campo('Tipo de receita', selTipo('kpfCatEnt', 'receita', ''), 'Opcional: escolhendo, a linha já fica classificada.') + '</div>'
+        + campo('Histórico', inp('kpfHist', '', 'text', 'maxlength="140"'), 'Se deixar vazio, vai o nome de quem paga/recebe.') + campo('Valor (R$)', inp('kpfValor', '', 'text', 'inputmode="decimal"')),
+        m => { const v = num(val(m, 'kpfValor')); if (!val(m, 'kpfData') || !(v > 0)) { root.toast('Informe a data e um valor maior que zero.', 'err'); return false; }
+          const sai = val(m, 'kpfTipo') === 'sai', quem = (val(m, sai ? 'kpfQuemSai' : 'kpfQuemEnt') || '').trim(), cat = (val(m, sai ? 'kpfCatSai' : 'kpfCatEnt') || '').trim();
+          const hist = (val(m, 'kpfHist') || '').trim() || quem;
+          const dd = dadosAtual(), banco = ((dd.bancos.find(b => b.id === val(m, 'kpfBkSel')) || {}).nome || (val(m, 'kpfBanco') || '').trim()), id = uid();
+          const lin = { id, criado: Date.now(), data: val(m, 'kpfData'), banco, bancoId: val(m, 'kpfBkSel') || '', hist, valor: sai ? -v : v, baixa: null, classe: null };
+          if (quem) { lin.quem = quem; registrarTerceiro(quem, sai ? 'fornecedor' : 'cliente'); }
+          if (cat) { lin.classe = { categoria: cat }; dd[sai ? 'gastos' : 'entradas'].push({ id: uid(), data: lin.data, descricao: hist, categoria: cat, banco, valor: v, extratoId: id }); }
+          dd.extrato.push(lin);
+          const nb0 = cat ? 0 : baixaAutomatica(dd); if (nb0) root.toast(nb0 + ' baixa(s) automática(s).', 'ok'); gravarDados(ST.pf, dd); render(); if (cat) root.toast('Lançado e classificado como ' + cat + '.', 'ok'); });
+      const tp = m && m.querySelector ? m.querySelector('#kpfTipo') : document.getElementById('kpfTipo');
+      if (tp) tp.onchange = () => { const sai = tp.value === 'sai'; const r = tp.closest('div[id]') || document; const a1 = document.getElementById('kpfQuemSaiBox'), a2 = document.getElementById('kpfQuemEntBox'); if (a1) a1.style.display = sai ? '' : 'none'; if (a2) a2.style.display = sai ? 'none' : ''; };
     },
     async importarPdf() {
       const d0 = dadosAtual(); if (!d0.bancos.length) { root.toast('Adicione um banco antes de importar o extrato.', 'err'); return; } const bk = d0.bancos.find(b => b.id === ST.bancoSel); if (!bk) { root.toast('Clique no cartão do banco (Caixa, Bradesco…) e depois importe o PDF dele.', 'err'); return; }
