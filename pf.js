@@ -904,7 +904,7 @@
     (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.pago && p.dataPago) add('rec', p.dataPago, p.valor); }));
     (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.pago && p.dataPago && !p.via) add(it.forma === 'cartao' ? 'fat' : 'pag', p.dataPago, p.valor); }));
     // movimento de conta corrente: linhas do extrato classificadas como gasto/entrada (sem baixa em conta a pagar/receber) — também aconteceu no banco
-    (d.extrato || []).forEach(l => { if (!l.classe || (l.baixa && l.baixa.length)) return; const bk = bancos.find(b => b.id === l.bancoId); if (bk && bk.saldoIniData && String(l.data) <= String(bk.saldoIniData)) return; add('mov', l.data, l.valor); });
+    (d.extrato || []).forEach(l => { if (l.baixa && l.baixa.length) return; /* 30/11/2026: entra também o que ainda não foi classificado (o dinheiro já passou no banco) — assim bate com a soma dos saldos das contas correntes */ const bk = bancos.find(b => b.id === l.bancoId); if (bk && bk.saldoIniData && String(l.data) <= String(bk.saldoIniData)) return; add('mov', l.data, l.valor); });
     // o saldo inicial de cada banco entra no mês seguinte à data do saldo (ou no 1º mês com movimento, se não tiver data)
     const meses = [].concat(Object.keys(ev.rec), Object.keys(ev.pag), Object.keys(ev.fat), Object.keys(ev.mov));
     bancos.forEach(b => { if (!Number(b.saldoIni)) return; const k = b.saldoIniData ? somaMes(b.saldoIniData.slice(0, 7), 1) : null; if (k) { abre[k] = (abre[k] || 0) + cents(b.saldoIni); meses.push(k); } });
