@@ -128,12 +128,13 @@
   function saldoMes(dados, tipo, mes, opc) {
     const itens = (dados[tipo] || []).filter(it => !(opc && opc.semCartao && it.forma === 'cartao')), fim = fimMes(mes), ini = Number((dados.saldoIni || {})[tipo]) || 0, ant = fimMes(somaMes(mes, -1));
     let venceAntes = 0, pagoAntes = 0, novos = 0, pagos = 0, aVencer = 0; const abertas = [];
-    itens.forEach(it => (it.parcelas || []).forEach(p => {
+    itens.forEach(it => (it.parcelas || []).forEach(p0 => {
+      const p = (p0.pago && p0.dataPago && p0.dataPago < p0.venc) ? Object.assign({}, p0, { venc: p0.dataPago }) : p0; // baixado antes do vencimento: conta no mês da baixa
       const v = cents(p.valor);
       if (p.venc <= ant) venceAntes += v; else if (p.venc <= fim) novos += v; else aVencer += v;
       if (p.pago && p.dataPago) { if (p.dataPago <= ant) pagoAntes += v; else if (p.dataPago <= fim) pagos += v; }
       const pagaAteFim = p.pago && p.dataPago && p.dataPago <= fim;
-      if (p.venc <= fim && !pagaAteFim) abertas.push({ item: it, p });
+      if (p.venc <= fim && !pagaAteFim) abertas.push({ item: it, p: p0 });
     }));
     const a2 = cents(ini) + venceAntes - pagoAntes;
     return { anterior: a2 / 100, novos: novos / 100, pagos: pagos / 100, final: (a2 + novos - pagos) / 100, aVencer: aVencer / 100, abertas, saldoIni: ini };
@@ -786,9 +787,12 @@
     const mes = fechMes(), fl = ST.movFiltro || 'todos', rows = [];
     if (ST.movMesesRef !== mes) { ST.movMeses = null; ST.movMesesRef = mes; }
     const sel = ST.movMeses && ST.movMeses.length ? ST.movMeses.slice().sort() : [mes], conj = new Set(sel), mini = sel[0], trazer = !!ST.movAtras;
-    ['pagar', 'receber'].forEach(tipo => (d[tipo] || []).forEach(it => { if (it.forma === 'cartao') return; (it.parcelas || []).forEach(p => { const vm = p.venc.slice(0, 7); if (conj.has(vm) || (trazer && !p.pago && vm < mini)) rows.push({ tipo, venc: p.venc, it, p, atras: !conj.has(vm) }); }); }));
-    (d.cartoes || []).forEach(c => faturasDoCartao(d, c.id).forEach(f => { const vm = f.venc.slice(0, 7); if (conj.has(vm) || (trazer && f.aberto > 0.004 && vm < mini)) rows.push({ tipo: 'pagar', venc: f.venc, fat: { c, f }, atras: !conj.has(vm) }); }));
-    rows.sort((a, b) => a.venc.localeCompare(b.venc));
+    // Data que manda no mês: a da BAIXA quando já foi pago/recebido; senão, o vencimento
+    const dataEf = p => (p.pago && p.dataPago) ? p.dataPago : p.venc;
+    const dataEfFat = f => { if (f.aberto > 0.004) return f.venc; const ds = (f.linhas || []).map(x => x.p.dataPago).filter(Boolean).sort(); return ds.length ? ds[ds.length - 1] : f.venc; };
+    ['pagar', 'receber'].forEach(tipo => (d[tipo] || []).forEach(it => { if (it.forma === 'cartao') return; (it.parcelas || []).forEach(p => { const de = dataEf(p), vm = de.slice(0, 7); if (conj.has(vm) || (trazer && !p.pago && vm < mini)) rows.push({ tipo, venc: p.venc, ord: de, it, p, atras: !conj.has(vm) }); }); }));
+    (d.cartoes || []).forEach(c => faturasDoCartao(d, c.id).forEach(f => { const de = dataEfFat(f), vm = de.slice(0, 7); if (conj.has(vm) || (trazer && f.aberto > 0.004 && vm < mini)) rows.push({ tipo: 'pagar', venc: f.venc, ord: de, fat: { c, f }, atras: !conj.has(vm) }); }));
+    rows.sort((a, b) => (a.ord || a.venc).localeCompare(b.ord || b.venc));
     let aPagar = 0, aReceber = 0, pagoT = 0, recebT = 0;
     const html = rows.filter(r => fl === 'todos' || r.tipo === fl).map(r => {
       const pag = r.tipo === 'pagar', badge = '<span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;border:1px solid ' + (pag ? '#dc2626' : 'var(--teal)') + ';color:' + (pag ? '#dc2626' : 'var(--teal)') + '">' + (pag ? 'A pagar' : 'A receber') + '</span>';
