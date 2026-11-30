@@ -528,7 +528,7 @@
       return '<tr>' + '<td style="' + TD + '">' + (pend ? '<input type="checkbox" class="kpfSelL" data-id="' + x.id + '">' : '') + '</td>' + td(br(x.data)) + td(E(x.banco || '')) + td(E(x.hist)) + '<td style="' + TD + ';text-align:right;white-space:nowrap;color:' + cor(x.valor) + '">' + R$(x.valor) + '</td>' + '<td style="' + TD + ';text-align:right;white-space:nowrap;font-weight:600;color:' + (sc[x.id] == null ? 'var(--slate)' : cor(sc[x.id])) + '">' + (sc[x.id] == null ? '' : R$(sc[x.id])) + '</td>'
         + td(pend ? '<span style="color:#b45309">— pendente —</span>' : '<span style="font-size:11.5px">' + E(lanc) + '</span>') + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + (pend ? B('Baixar / classificar', "kcbmPf.extratoBaixar('" + x.id + "')", 'bp') : B('↩ Desfazer', "kcbmPf.extratoDesfazer('" + x.id + "')")) + ' ' + B('🗑', "kcbmPf.extratoExcluir('" + x.id + "')") + '</td></tr>';
     }));
-    return '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">' + navMes(mes, 'kcbmPf.mesLista') + '<div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">' + B('📄 Importar extrato (PDF)', 'kcbmPf.importarPdf()', 'bp', 'Sobe o PDF do extrato; o site lê e você classifica') + B('+ Lançar à mão', 'kcbmPf.extratoForm()') + B('⇄ Transferência entre contas', 'kcbmPf.extratoTransf()', 'bo', 'Passa dinheiro de um banco seu para outro (ex.: Bradesco → Caixa), lançando saída e entrada já amarradas') + B('⚡ Baixa automática', 'kcbmPf.baixaAuto()', 'bo', 'Dá baixa nas contas cujo valor e vencimento batem com a linha do extrato') + B('✔ Classificar selecionadas', 'kcbmPf.extratoLote()', 'bo', 'Classifica várias linhas pendentes de uma vez') + '</div></div>'
+    return '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">' + navMes(mes, 'kcbmPf.mesLista') + '<div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">' + B('📄 Importar extrato (PDF)', 'kcbmPf.importarPdf()', 'bp', 'Sobe o PDF do extrato; o site lê e você classifica') + B('± Ajuste', 'kcbmPf.extratoForm()', 'bo', 'Ajusta o saldo do banco (entrada ou saída). Gastos e receitas se lançam na Movimentação.') + B('⇄ Transferência entre contas', 'kcbmPf.extratoTransf()', 'bo', 'Passa dinheiro de um banco seu para outro (ex.: Bradesco → Caixa), lançando saída e entrada já amarradas') + B('⚡ Baixa automática', 'kcbmPf.baixaAuto()', 'bo', 'Dá baixa nas contas cujo valor e vencimento batem com a linha do extrato') + B('✔ Classificar selecionadas', 'kcbmPf.extratoLote()', 'bo', 'Classifica várias linhas pendentes de uma vez') + '</div></div>'
       + (d.bancos || []).filter(b => (!ST.bancoSel || b.id === ST.bancoSel) && transfPendentes(d, b.id).length).map(b => '<div style="border:1px solid #eab308;background:rgba(253,224,71,.18);border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12.5px"><b>↔ Transferência entre contas pendente no ' + E(b.nome) + ':</b> ' + transfPendentes(d, b.id).map(l => R$(Math.abs(l.valor)) + ' em ' + br(l.data) + ' (' + (l.valor < 0 ? 'saiu d' : 'entrou n') + 'o ' + E(l.banco || '') + ')').join(' · ') + '. Localize a linha correspondente aqui e classifique como transferência entre contas (ou lance à mão).</div>').join('')
       + '<div style="font-size:12px;color:var(--slate);margin-bottom:8px">Cada linha do extrato forma um <b>lançamento contábil</b>: dar baixa numa conta a pagar/receber, ou classificar como gasto/entrada (com o tipo cadastrado). Valor positivo = entrada; negativo = saída.</div>'
       + tabela([{ t: '<input type="checkbox" onchange="document.querySelectorAll(\'.kpfSelL\').forEach(c=>c.checked=this.checked)" title="Marcar todas as pendentes">' }, { t: 'Data' }, { t: 'Banco' }, { t: 'Histórico' }, { t: 'Valor', r: 1 }, { t: 'Saldo', r: 1 }, { t: 'Lançamento contábil' }, { t: '' }], linhas, 'Nenhuma linha de extrato neste mês.')
@@ -1044,22 +1044,16 @@
         }, 'Lançar', 480);
     },
     extratoForm() {
-      // 30/11/2026 (pedido do dono): já pergunta A QUEM paga / DE QUEM recebe e o TIPO de gasto/receita; com o tipo escolhido, a linha já sai classificada
-      const m = modal('Lançar no extrato bancário', campo('Data', inp('kpfData', hoje(), 'date')) + (dadosAtual().bancos.length ? campo('Banco', sel('kpfBkSel', dadosAtual().bancos.map(b => [b.id, b.nome]), ST.bancoSel || dadosAtual().bancos[0].id)) : campo('Banco / conta', inp('kpfBanco', '', 'text', 'maxlength="60"'))) + campo('Tipo', sel('kpfTipo', [['sai', 'Saída (pagamento)'], ['ent', 'Entrada (recebimento)']], 'sai'))
-        + '<div id="kpfQuemSaiBox">' + campo('A quem pago', inp('kpfQuemSai', '', 'text', 'maxlength="100" list="kpfDLFor" autocomplete="off"') + datalistTerc('kpfDLFor', 'fornecedor')) + campo('Tipo de gasto', selTipo('kpfCatSai', 'gasto', ''), 'Opcional: escolhendo, a linha já fica classificada.') + '</div>'
-        + '<div id="kpfQuemEntBox" style="display:none">' + campo('De quem recebo', inp('kpfQuemEnt', '', 'text', 'maxlength="100" list="kpfDLCli" autocomplete="off"') + datalistTerc('kpfDLCli', 'cliente')) + campo('Tipo de receita', selTipo('kpfCatEnt', 'receita', ''), 'Opcional: escolhendo, a linha já fica classificada.') + '</div>'
-        + campo('Histórico', inp('kpfHist', '', 'text', 'maxlength="140"'), 'Se deixar vazio, vai o nome de quem paga/recebe.') + campo('Valor (R$)', inp('kpfValor', '', 'text', 'inputmode="decimal"')),
+      // 30/11/2026 (regra do dono): gasto/receita nasce SEMPRE na Movimentação (a baixa com banco lança no extrato sozinha).
+      // No extrato à mão só existe AJUSTE: entrada (crédito) ou saída (débito), sem histórico. Ajusta o saldo do banco; não entra na DRE nem no Acumulado.
+      const d0 = dadosAtual();
+      modal('Ajuste no extrato bancário', '<div style="font-size:12px;color:var(--slate);margin-bottom:10px">Gastos e receitas se lançam na <b>Movimentação</b> (ao dar baixa, escolha o banco e a linha vem para cá sozinha). Aqui é só para <b>ajustar o saldo</b> do banco; não entra na DRE nem no Acumulado.</div>'
+        + campo('Data', inp('kpfData', hoje(), 'date')) + (d0.bancos.length ? campo('Banco', sel('kpfBkSel', d0.bancos.map(b => [b.id, b.nome]), ST.bancoSel || d0.bancos[0].id)) : campo('Banco / conta', inp('kpfBanco', '', 'text', 'maxlength="60"')))
+        + campo('Ajuste', sel('kpfTipo', [['ent', 'Entrada (crédito)'], ['sai', 'Saída (débito)']], 'sai')) + campo('Valor (R$)', inp('kpfValor', '', 'text', 'inputmode="decimal"')),
         m => { const v = num(val(m, 'kpfValor')); if (!val(m, 'kpfData') || !(v > 0)) { root.toast('Informe a data e um valor maior que zero.', 'err'); return false; }
-          const sai = val(m, 'kpfTipo') === 'sai', quem = (val(m, sai ? 'kpfQuemSai' : 'kpfQuemEnt') || '').trim(), cat = (val(m, sai ? 'kpfCatSai' : 'kpfCatEnt') || '').trim();
-          const hist = (val(m, 'kpfHist') || '').trim() || quem;
-          const dd = dadosAtual(), banco = ((dd.bancos.find(b => b.id === val(m, 'kpfBkSel')) || {}).nome || (val(m, 'kpfBanco') || '').trim()), id = uid();
-          const lin = { id, criado: Date.now(), data: val(m, 'kpfData'), banco, bancoId: val(m, 'kpfBkSel') || '', hist, valor: sai ? -v : v, baixa: null, classe: null };
-          if (quem) { lin.quem = quem; registrarTerceiro(quem, sai ? 'fornecedor' : 'cliente'); }
-          if (cat) { lin.classe = { categoria: cat }; dd[sai ? 'gastos' : 'entradas'].push({ id: uid(), data: lin.data, descricao: hist, categoria: cat, banco, valor: v, extratoId: id }); }
-          dd.extrato.push(lin);
-          const nb0 = cat ? 0 : baixaAutomatica(dd); if (nb0) root.toast(nb0 + ' baixa(s) automática(s).', 'ok'); gravarDados(ST.pf, dd); render(); if (cat) root.toast('Lançado e classificado como ' + cat + '.', 'ok'); });
-      const tp = m && m.querySelector ? m.querySelector('#kpfTipo') : document.getElementById('kpfTipo');
-      if (tp) tp.onchange = () => { const sai = tp.value === 'sai'; const r = tp.closest('div[id]') || document; const a1 = document.getElementById('kpfQuemSaiBox'), a2 = document.getElementById('kpfQuemEntBox'); if (a1) a1.style.display = sai ? '' : 'none'; if (a2) a2.style.display = sai ? 'none' : ''; };
+          const dd = dadosAtual(), banco = ((dd.bancos.find(b => b.id === val(m, 'kpfBkSel')) || {}).nome || (val(m, 'kpfBanco') || '').trim());
+          dd.extrato.push({ id: uid(), criado: Date.now(), data: val(m, 'kpfData'), banco, bancoId: val(m, 'kpfBkSel') || '', hist: 'Ajuste', valor: val(m, 'kpfTipo') === 'sai' ? -v : v, baixa: null, classe: { tipo: 'ajuste', categoria: 'Ajuste' } });
+          gravarDados(ST.pf, dd); render(); root.toast('Ajuste lançado.', 'ok'); });
     },
     async importarPdf() {
       const d0 = dadosAtual(); if (!d0.bancos.length) { root.toast('Adicione um banco antes de importar o extrato.', 'err'); return; } const bk = d0.bancos.find(b => b.id === ST.bancoSel); if (!bk) { root.toast('Clique no cartão do banco (Caixa, Bradesco…) e depois importe o PDF dele.', 'err'); return; }
@@ -1081,8 +1075,12 @@
         modal('Importar extrato — conferir', corpo, m => {
           const banco = bk.nome;
           const d2 = dadosAtual(), ja2 = new Set(d2.extrato.filter(l => l.bancoId === bk.id).map(l => l.data + '|' + cents(l.valor) + '|' + norm(l.hist))); let n = 0;
-          novas.forEach(x => { const k = x.data + '|' + cents(x.valor) + '|' + norm(x.hist); if (ja2.has(k)) return; ja2.add(k); d2.extrato.push({ id: uid(), criado: Date.now() + n, data: x.data, banco, bancoId: bk.id, hist: x.hist, valor: x.valor, baixa: null, classe: null }); n++; });
-          const nb = baixaAutomatica(d2); gravarDados(ST.pf, d2); render(); root.toast(n + ' lançamento(s) importado(s)' + (nb ? ' · ' + nb + ' baixa(s) automática(s)' : '') + '. Agora é só classificar o que sobrou.', 'ok');
+          const dDias = (a, b) => Math.abs((new Date(a + 'T00:00:00') - new Date(b + 'T00:00:00')) / 86400000), usadas = new Set(); let casadas = 0;
+          novas.forEach(x => { const k = x.data + '|' + cents(x.valor) + '|' + norm(x.hist); if (ja2.has(k)) return; ja2.add(k);
+            const pb = d2.extrato.find(l => l.porBaixa && !l.histBanco && !usadas.has(l.id) && l.bancoId === bk.id && cents(l.valor) === cents(x.valor) && dDias(l.data, x.data) <= 3);
+            if (pb) { usadas.add(pb.id); pb.histBanco = x.hist; casadas++; return; } // 30/11/2026: já lançada pela baixa da Movimentação
+            d2.extrato.push({ id: uid(), criado: Date.now() + n, data: x.data, banco, bancoId: bk.id, hist: x.hist, valor: x.valor, baixa: null, classe: null }); n++; });
+          const nb = baixaAutomatica(d2); gravarDados(ST.pf, d2); render(); root.toast(n + ' lançamento(s) importado(s)' + (casadas ? ' · ' + casadas + ' já estavam lançados pelas baixas da Movimentação (não repetidos)' : '') + (nb ? ' · ' + nb + ' baixa(s) automática(s)' : '') + '. O que sobrou: dê baixa numa conta da Movimentação ou lance como Ajuste.', 'ok');
         }, 'Importar', 720);
       };
       inpf.click();
