@@ -142,7 +142,7 @@
   function faturasDoCartao(dados, cartaoId) {
     const mapa = {};
     (dados.pagar || []).forEach(it => { if (it.forma !== 'cartao' || it.cartaoId !== cartaoId) return; (it.parcelas || []).forEach(p => { const k = p.fatura; if (!k) return; (mapa[k] = mapa[k] || { fatura: k, venc: p.venc, total: 0, pago: 0, linhas: [] }); mapa[k].total += cents(p.valor); if (p.pago) mapa[k].pago += cents(p.valor); mapa[k].linhas.push({ item: it, p }); }); });
-    return Object.keys(mapa).sort().map(k => { const f = mapa[k]; return { fatura: f.fatura, venc: f.venc, total: f.total / 100, pago: f.pago / 100, aberto: (f.total - f.pago) / 100, linhas: f.linhas }; });
+    return Object.keys(mapa).sort().map(k => { const f = mapa[k]; return { difBaixa: f.linhas.reduce((a, x) => a + cents(x.p.difBaixa || 0), 0) / 100, fatura: f.fatura, venc: f.venc, total: f.total / 100, pago: f.pago / 100, aberto: (f.total - f.pago) / 100, linhas: f.linhas }; });
   }
   // Limite em uso NO MÊS de referência: é o que já foi COMPRADO até o fim desse mês e ainda não foi pago (a compra pesa no limite na data em que acontece, mesmo que a fatura só vença no mês seguinte; compra parcelada pesa inteira; assinatura mensal pesa mês a mês). Quando a fatura é paga, o limite volta (no mês do pagamento). Sem mês = tudo em aberto.
   const limiteUsado = (dados, cartaoId, mes) => {
@@ -799,10 +799,11 @@
       if (r.fat) {
         const { c, f } = r.fat, key = c.id + '|' + f.fatura, aberta = !!ST.movAberto[key], quit = f.aberto <= 0.004;
         const viaP = !!f.linhas.length && f.linhas.every(x => x.p.via);
-        if (quit) { if (!viaP) pagoT += f.total; } else aPagar += f.aberto;
+        const fReal = Math.round((f.total + (quit ? (f.difBaixa || 0) : 0)) * 100) / 100; // 30/11/2026: valor real pago na baixa (diferença de centavos)
+        if (quit) { if (!viaP) pagoT += fReal; } else aPagar += f.aberto;
         const sit = viaP ? '<span style="color:#a78bfa">quitada por parcelamento</span>' : quit ? '<span style="color:var(--teal)">paga</span>' : (r.atras ? '<span style="color:#dc2626">atrasada</span>' : 'em aberto');
         const acao = viaP ? '' : quit ? (f.linhas.some(x => x.p.baixaFatura) ? B('↩ Desfazer', "kcbmPf.faturaDesfazBaixa('" + c.id + "','" + f.fatura + "')") : '') : B('✔ Dar baixa', "kcbmPf.faturaBaixa('" + c.id + "','" + f.fatura + "')", 'bp');
-        let h = '<tr style="cursor:pointer' + (quit ? ';background:rgba(59,130,246,.16)' : '') + '" onclick="kcbmPf.movAbrir(\'' + key + '\')">' + '<td style="' + TD + ';width:26px;text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="kpfMovChk" data-v="' + cents(-(quit ? f.total : f.aberto)) + '" data-ab="' + (quit ? 0 : 1) + '" onclick="event.stopPropagation();kcbmPf.movSelCalc()"></td>' + td(br(f.venc)) + td(quit && r.ord !== f.venc ? br(r.ord) : (quit ? br(f.venc) : '')) + td(badge) + td('<span style="display:inline-flex;align-items:center;gap:6px"><span style="font-size:11px">' + (aberta ? '▼' : '▶') + '</span>' + emissorLogo(emissorDe(c), 20) + '<b>' + E(c.nome) + '</b> <span style="color:var(--slate);font-size:11.5px">fatura de ' + rotMes(f.fatura) + ' · ' + f.linhas.length + ' lançamento(s)</span></span>') + td('Cartão de crédito') + td('<span style="color:#dc2626">' + R$(-f.total) + '</span>', 1) + td(sit) + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + acao + '</td></tr>';
+        let h = '<tr style="cursor:pointer' + (quit ? ';background:rgba(59,130,246,.16)' : '') + '" onclick="kcbmPf.movAbrir(\'' + key + '\')">' + '<td style="' + TD + ';width:26px;text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="kpfMovChk" data-v="' + cents(-(quit ? f.total : f.aberto)) + '" data-ab="' + (quit ? 0 : 1) + '" onclick="event.stopPropagation();kcbmPf.movSelCalc()"></td>' + td(br(f.venc)) + td(quit && r.ord !== f.venc ? br(r.ord) : (quit ? br(f.venc) : '')) + td(badge) + td('<span style="display:inline-flex;align-items:center;gap:6px"><span style="font-size:11px">' + (aberta ? '▼' : '▶') + '</span>' + emissorLogo(emissorDe(c), 20) + '<b>' + E(c.nome) + '</b> <span style="color:var(--slate);font-size:11.5px">fatura de ' + rotMes(f.fatura) + ' · ' + f.linhas.length + ' lançamento(s)</span></span>') + td('Cartão de crédito') + td('<span style="color:#dc2626"' + (quit && f.difBaixa ? ' title="Fatura de ' + R$(f.total) + '; pago ' + R$(fReal) + ' (diferença ' + R$(f.difBaixa) + ')"' : '') + '>' + R$(-fReal) + '</span>', 1) + td(sit) + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + acao + '</td></tr>';
         if (aberta) h += '<tr><td colspan="9" style="padding:0;background:rgba(127,127,127,.07)"><div style="padding:6px 12px 10px 38px"><table style="width:100%;border-collapse:collapse">' + f.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td(E(x.item.tipo || '')) + td(R$(-x.p.valor), 1) + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + B('✏️', "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar esta compra') + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir esta compra') + '</td></tr>').join('') + '</table></div></td></tr>';
         return h;
       }
@@ -902,7 +903,7 @@
     const bancos = d.bancos || [], ev = { rec: {}, pag: {}, fat: {}, mov: {} }, abre = {};
     const add = (tipo, data, v) => { const k = String(data || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(k)) ev[tipo][k] = (ev[tipo][k] || 0) + cents(v); };
     (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.pago && p.dataPago) add('rec', p.dataPago, p.valor); }));
-    (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.pago && p.dataPago && !p.via) add(it.forma === 'cartao' ? 'fat' : 'pag', p.dataPago, p.valor); }));
+    (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.pago && p.dataPago && !p.via) add(it.forma === 'cartao' ? 'fat' : 'pag', p.dataPago, Number(p.valor) + Number(p.difBaixa || 0)); })); // difBaixa: diferença de centavos informada na baixa da fatura
     // movimento de conta corrente: linhas do extrato classificadas como gasto/entrada (sem baixa em conta a pagar/receber) — também aconteceu no banco
     (d.extrato || []).forEach(l => { if (l.baixa && l.baixa.length) return; /* 30/11/2026: entra também o que ainda não foi classificado (o dinheiro já passou no banco) — assim bate com a soma dos saldos das contas correntes */ const bk = bancos.find(b => b.id === l.bancoId); if (bk && bk.saldoIniData && String(l.data) <= String(bk.saldoIniData)) return; add('mov', l.data, l.valor); });
     // o saldo inicial de cada banco entra no mês seguinte à data do saldo (ou no 1º mês com movimento, se não tiver data)
@@ -1309,12 +1310,14 @@
       const nomeC = c ? c.nome : 'Cartão', hist = 'Pagamento fatura ' + nomeC + ' ' + rotMes(fatura);
       const corpo = '<div style="font-size:13px;margin-bottom:8px"><b>' + E(nomeC) + '</b> — fatura de ' + rotMes(fatura) + ' — <b>' + R$(tot / 100) + '</b></div>'
         + campo('Data do pagamento da fatura', inp('kpfBxData', hoje(), 'date'))
+        + campo('Valor pago (real)', inp('kpfBxReal', String((tot / 100).toFixed(2)).replace('.', ','), 'text', 'inputmode="decimal"'), 'Se pagou alguns centavos diferente, digite o valor real. Muda só a Movimentação, o extrato do banco e o Saldo por caixa; as compras do cartão, a DRE e o Acumulado ficam como estão.')
         + campo('Fonte pagadora (de onde saiu o dinheiro)', sel('kpfBxBanco', [['', 'Dinheiro / outro (só marcar como paga)']].concat(bancos.map(b => [b.id, 'Banco: ' + b.nome])), padrao), 'Escolhendo um banco, eu lanço a saída no extrato dele com o histórico "' + E(hist) + '". Isso entra no saldo do banco e na conciliação.');
       modal('Dar baixa — fatura do cartão', corpo, mm => {
         const v = val(mm, 'kpfBxData'), bid = val(mm, 'kpfBxBanco'); if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) { root.toast('Informe a data.', 'err'); return false; }
         const dd = dadosAtual(), baixa = []; let soma = 0, n = 0; const ps = [];
         (dd.pagar || []).forEach(it => { if (it.forma !== 'cartao' || it.cartaoId !== cartaoId) return; (it.parcelas || []).forEach(p => { if (p.fatura === fatura && !p.pago) { p.pago = true; p.dataPago = v; p.baixaFatura = true; ps.push(p); baixa.push({ tipo: 'pagar', itemId: it.id, n: p.n }); soma += cents(p.valor); n++; } }); });
         if (!n) { root.toast('Essa fatura não tem nada em aberto.', 'err'); return; }
+        { const real = cents(num(val(mm, 'kpfBxReal')) || soma / 100), dif = real - soma; if (real > 0 && dif && ps.length) { ps[0].difBaixa = dif / 100; soma = real; } }
         const bk = bid && (dd.banco || dd.bancos || []).find(b => b.id === bid);
         if (bk) { ST.ultBancoBaixa = bid; const l = { id: uid(), criado: Date.now(), data: v, banco: bk.nome, bancoId: bk.id, hist, valor: -soma / 100, baixa, classe: null, porBaixa: true }; dd.extrato = dd.extrato || []; dd.extrato.push(l); ps.forEach(p => { p.extratoId = l.id; }); }
         gravarDados(ST.pf, dd); render(); root.toast(bk ? 'Fatura paga e lançada no extrato de ' + bk.nome + '.' : 'Fatura paga em ' + v.slice(8, 10) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4) + '.', 'ok');
@@ -1325,7 +1328,7 @@
       const d0 = dadosAtual(), ids = {}; (d0.pagar || []).forEach(it => { if (it.forma !== 'cartao' || it.cartaoId !== cartaoId) return; (it.parcelas || []).forEach(p => { if (p.fatura === fatura && p.pago && p.baixaFatura && p.extratoId) ids[p.extratoId] = 1; }); });
       Object.keys(ids).forEach(id => { const l0 = (dadosAtual().extrato || []).find(x => x.id === id); if (l0 && l0.porBaixa) K.extratoDesfazer(id, true); });
       const dd = dadosAtual(); let n = 0;
-      (dd.pagar || []).forEach(it => { if (it.forma !== 'cartao' || it.cartaoId !== cartaoId) return; (it.parcelas || []).forEach(p => { if (p.fatura === fatura && p.baixaFatura && (p.pago || Object.keys(ids).length)) { p.pago = false; p.dataPago = null; delete p.baixaFatura; delete p.extratoId; n++; } }); });
+      (dd.pagar || []).forEach(it => { if (it.forma !== 'cartao' || it.cartaoId !== cartaoId) return; (it.parcelas || []).forEach(p => { if (p.fatura === fatura && p.baixaFatura && (p.pago || Object.keys(ids).length)) { p.pago = false; p.dataPago = null; delete p.baixaFatura; delete p.extratoId; delete p.difBaixa; n++; } }); });
       if (!n) { root.toast('Não há baixa feita por aqui para desfazer (pagamentos vindos do extrato se desfazem no extrato).', 'err'); return; }
       gravarDados(ST.pf, dd); render();
     },
