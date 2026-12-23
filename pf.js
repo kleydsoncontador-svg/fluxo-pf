@@ -34,6 +34,7 @@
   const lerTipos = () => { const v = lerChave('kcbm_pf_tipos', []); return Array.isArray(v) ? v : []; };
   const lerPorQuem = () => { const v = lerChave('kcbm_pf_porquem', []); return Array.isArray(v) ? v : []; };
   const seloPorQuem = it => (it && it.porQuem) ? ' <span title="Por quem eu pago" style="display:inline-block;background:#fde047;color:#422006;font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:99px;margin-left:4px;white-space:nowrap">' + E(it.porQuem) + '</span>' : '';
+  const seloTransf = it => (it && it.transf && it.transf.de) ? ' <span title="Transferido do cartão ' + E(it.transf.de) + (it.transf.em ? ' em ' + br(it.transf.em) : '') + '" style="display:inline-block;background:rgba(127,127,127,.18);color:var(--slate);font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:99px;margin-left:4px;white-space:nowrap">⇄ veio de ' + E(it.transf.de) + '</span>' : '';
   const datalistPorQuem = id => { const vistos = new Set(), lista = []; lerPorQuem().concat(lerTerceiros()).forEach(t => { const n = String(t.nome || '').trim(), k = norm(n); if (n && !vistos.has(k)) { vistos.add(k); lista.push(n); } }); return '<datalist id="' + id + '">' + lista.sort((a, b) => a.localeCompare(b, 'pt-BR')).map(n => '<option value="' + E(n) + '">').join('') + '</datalist>'; }; // sugere os nomes de "Por quem pago" + os de "A quem pago / de quem recebo"
   function registrarPorQuem(nome) { nome = (nome || '').trim(); if (!nome) return; const l = lerPorQuem(); if (l.some(t => norm(t.nome) === norm(nome))) return; gravarChave('kcbm_pf_porquem', l.concat([{ id: uid(), nome }])); }
   const lerTerceiros = () => { const v = lerChave('kcbm_pf_terceiros', []); return Array.isArray(v) ? v : []; };
@@ -92,7 +93,7 @@
     if (!item.rec || !item.inicio) return false;
     item.parcelas = item.parcelas || [];
     const nova = (mes, dia) => { const p = { n: item.parcelas.reduce((a, q) => Math.max(a, q.n || 0), 0) + 1, mes, rec: true, valor: Number(item.valor) || 0, pago: false, dataPago: null };
-      if (item.forma === 'cartao' && cartao) { const f = faturaDaCompra(dia, cartao); p.fatura = f.fatura; p.venc = f.venc; } else p.venc = dia; item.parcelas.push(p); };
+      if (item.forma === 'cartao' && cartao) { let f = faturaDaCompra(dia, cartao); if (item.deslocFat) f = deslocarFatura({ fatura: f.fatura, venc: f.venc, dia: +String(dia).slice(8, 10) }, cartao, item.deslocFat); p.fatura = f.fatura; p.venc = f.venc; } else p.venc = dia; item.parcelas.push(p); };   // deslocFat: a cobrança foi transferida de cartão escolhendo uma fatura diferente da automática; as próximas mantêm o mesmo deslocamento
     let mudou = false;
     if (item.freq === 'semanal') {
       const ateS = ateMes < somaMes(fechMes(), 24) ? ateMes : somaMes(fechMes(), 24), lim = item.fim ? dataMaisDias(item.fim + '-01', -1) : diaNoMes(ateS, 31);
@@ -122,6 +123,89 @@
   function encerrarRecorrencia(item, mes) { // tira as ocorrências em aberto a partir de `mes` e não gera mais
     item.fim = mes; const antes = (item.parcelas || []).length;
     item.parcelas = (item.parcelas || []).filter(p => p.pago || !(p.mes >= mes)); return antes - item.parcelas.length;
+  }
+  // ── Transferir um lançamento de cartão para outro cartão ──
+  // Cada lançamento pertence a UM cartão. Por isso, passar só uma parcela/ocorrência (ou "desta em diante") separa o lançamento em dois:
+  // o que muda vai para um lançamento novo no cartão de destino e o resto fica onde estava. O que já foi pago nunca é mexido.
+  // Para "voltar" basta transferir de novo, escolhendo o cartão de origem a partir do mês que quiser.
+  const mesesEntre = (a, b) => (+String(b).slice(0, 4) - +String(a).slice(0, 4)) * 12 + (+String(b).slice(5, 7) - +String(a).slice(5, 7));
+  const cartaoPronto = c => !!c && (!!c.mesmoDia || (+c.fechamento >= 1 && +c.vencimento >= 1));
+  function fatDoVenc(c, mv) { return { fatura: (+c.vencimento > +c.fechamento) ? mv : somaMes(mv, -1), venc: diaNoMes(mv, +c.vencimento) }; }   // fatura (mês do fechamento) e data de vencimento do cartão c no mês de vencimento mv
+  function deslocarFatura(nat, c, k) {   // anda k meses a partir da fatura "natural" (nat = {fatura, venc, dia})
+    if (!k) return { fatura: nat.fatura, venc: nat.venc, dia: nat.dia };
+    if (c.mesmoDia) { const v = diaNoMes(somaMes(nat.venc.slice(0, 7), k), nat.dia || +nat.venc.slice(8, 10)); return { fatura: v, venc: v, dia: nat.dia }; }
+    const f = fatDoVenc(c, somaMes(nat.venc.slice(0, 7), k)); return { fatura: f.fatura, venc: f.venc, dia: nat.dia };
+  }
+  function naturalNoCartao(it, q, c) {   // em que fatura do cartão c esta ocorrência cairia sozinha (pela data da compra/cobrança)
+    if (it.rec) { const dia = q.dia || diaNoMes(q.mes || String(q.venc || '').slice(0, 7), +it.diaVenc || 1), f = faturaDaCompra(dia, c); return { fatura: f.fatura, venc: f.venc, dia: +String(dia).slice(8, 10) }; }
+    const base = String(it.data || q.venc || hoje()).slice(0, 10), f0 = faturaDaCompra(base, c);
+    return deslocarFatura({ fatura: f0.fatura, venc: f0.venc, dia: +base.slice(8, 10) }, c, Math.max(0, (+q.n || 1) - 1));
+  }
+  function bloqueioTransf(it, p) {   // motivo pelo qual NÃO dá para transferir (vazio = pode)
+    if (!it || it.forma !== 'cartao' || !it.cartaoId) return 'Só compras no cartão de crédito podem ser transferidas.';
+    if (p && p.pago) return 'Essa parcela já foi paga: o site não mexe no que já foi pago. Desfaça a baixa antes.';
+    if (it.taxaAuto) return 'Taxa de uso e anuidade são automáticas e ficam no cartão a que pertencem.';
+    if (it.manual) return 'Saldo inicial de fatura não muda de cartão.';
+    if (it.ajuste) return 'Ajuste de fatura fica na própria fatura.';
+    if (it.contratoId) return 'Esta compra faz parte de um parcelamento/financiamento: mude pela aba do contrato.';
+    return '';
+  }
+  // Planeja (sem gravar nada) a transferência da parcela n do lançamento itemId para o cartão destId.
+  // mvEsc = vencimento escolhido para a primeira (AAAA-MM) ou '' para o automático; modo = 'so' (só esta) ou 'frente' (esta e as seguintes em aberto).
+  function planoTransferencia(d, itemId, n, destId, mvEsc, modo) {
+    const it = (d.pagar || []).find(x => x.id === itemId), dest = (d.cartoes || []).find(x => x.id === destId), orig = it && (d.cartoes || []).find(x => x.id === it.cartaoId);
+    const p = it && (it.parcelas || []).find(q => q.n === n); if (!it || !p || !orig) return { erro: 'Não achei essa compra no cartão. Atualize a tela e tente de novo.' };
+    const bl = bloqueioTransf(it, p); if (bl) return { erro: bl };
+    if (!dest || dest.id === orig.id) return { erro: 'Escolha outro cartão.' };
+    if (!cartaoPronto(dest)) return { erro: 'O cartão ' + dest.nome + ' ainda não tem fechamento e vencimento. Clique no lápis do cartão e preencha.' };
+    modo = modo === 'frente' ? 'frente' : 'so';
+    const chave = q => it.freq === 'semanal' ? (q.dia || q.venc) : (q.mes || String(q.venc || '').slice(0, 7));
+    const alvoQ = (modo === 'frente' ? (it.parcelas || []).filter(q => !q.pago && (it.rec ? chave(q) >= chave(p) : +q.n >= +p.n)) : [p]).slice().sort((a, b) => it.rec ? String(chave(a)).localeCompare(String(chave(b))) : (+a.n - +b.n));
+    const nat0 = naturalNoCartao(it, p, dest), shift = (!dest.mesmoDia && mvEsc && /^\d{4}-\d{2}$/.test(mvEsc)) ? mesesEntre(nat0.venc.slice(0, 7), mvEsc) : 0;
+    const alvo = alvoQ.map(q => { const f = deslocarFatura(naturalNoCartao(it, q, dest), dest, shift); return { q, fatura: f.fatura, venc: f.venc }; });
+    const fats = faturasDoCartao(d, dest.id), paga = alvo.map(a => fats.find(f => f.fatura === a.fatura)).find(f => f && f.pago > 0.004);
+    if (paga) return { erro: 'A fatura de ' + rotMes(paga.fatura) + ' do cartão ' + dest.nome + ' já foi paga (ou tem parte paga). Escolha outro vencimento.' };
+    return { it, p, orig, dest, modo, shift, alvo, inPlace: !it.rec && alvo.length === (it.parcelas || []).length };
+  }
+  function aplicarTransferencia(d, pl) {   // grava no objeto de dados d o que planoTransferencia() planejou; quem chama salva
+    const { it, p, orig, dest, modo, shift, alvo, inPlace } = pl, marca = { deId: orig.id, de: orig.nome, em: hoje() };
+    const dia0 = x => x.dia || diaNoMes(x.mes || String(x.venc || '').slice(0, 7), +it.diaVenc || 1);
+    const ajustaNota = (item) => { const nt = item.notaId && (d.notas || []).find(x => x.id === item.notaId); if (!nt || !nt.pg || nt.pg.tipo !== 'cartao') return; const ids = Array.isArray(nt.pg.pagarIds) ? nt.pg.pagarIds : [nt.pg.pagarId]; if (ids.every(id => { const x = (d.pagar || []).find(y => y.id === id); return !x || x.cartaoId === dest.id; })) nt.pg.cartaoId = dest.id; };   // rótulo "pago no cartão X" da nota acompanha
+    if (inPlace) {   // o lançamento inteiro muda de cartão (todas as parcelas estão em aberto e vão juntas)
+      it.cartaoId = dest.id; it.transf = marca; alvo.forEach(a => { a.q.fatura = a.fatura; a.q.venc = a.venc; });
+      if (!it.fatiado) { if (dest.mesmoDia) { it.venc1 = alvo[0].venc; delete it.vencFat; } else { it.venc1 = ''; it.vencFat = alvo[0].venc.slice(0, 7); } }
+      ajustaNota(it); return { movidas: alvo.length, itemId: it.id };
+    }
+    const novo = JSON.parse(JSON.stringify(it)); novo.id = uid(); novo.cartaoId = dest.id; novo.transf = marca;
+    ['pedido', 'itens', 'numero', 'notaId'].forEach(k => delete novo[k]);   // o detalhamento (itens/nota) fica no original: assim nada é contado duas vezes
+    const movidas = new Set(alvo.map(a => a.q)), copiar = a => Object.assign({}, a.q, { fatura: a.fatura, venc: a.venc });
+    if (it.rec) {
+      if (modo === 'frente') {   // a repetição antiga termina antes deste mês e começa uma nova no cartão de destino
+        const k0 = String(it.freq === 'semanal' ? (p.dia || p.venc) : (p.mes || String(p.venc || '').slice(0, 7))), mes0 = p.mes || String(p.venc || '').slice(0, 7);
+        novo.inicio = mes0; if (it.freq === 'semanal') novo.inicioData = p.dia || p.venc; novo.parcelas = alvo.map(copiar);
+        novo.puladas = (it.puladas || []).filter(x => String(x) >= k0); if (shift) novo.deslocFat = shift; else delete novo.deslocFat;
+        it.parcelas = (it.parcelas || []).filter(q => !movidas.has(q)); it.fim = mes0; it.puladas = (it.puladas || []).filter(x => String(x) < k0);
+      } else {   // só esta ocorrência: vira um lançamento avulso no outro cartão e sai da repetição (sem voltar a ser gerada)
+        ['rec', 'freq', 'inicio', 'inicioData', 'fim', 'puladas', 'diaVenc', 'deslocFat'].forEach(k => delete novo[k]);
+        novo.parcelado = false; novo.n = 1; novo.valor = p.valor; novo.data = dia0(p); novo.parcelas = [{ n: 1, fatura: alvo[0].fatura, venc: alvo[0].venc, valor: p.valor, pago: false, dataPago: null }];
+        if (dest.mesmoDia) { novo.venc1 = alvo[0].venc; delete novo.vencFat; } else { novo.venc1 = ''; novo.vencFat = alvo[0].venc.slice(0, 7); }
+        it.puladas = (it.puladas || []).concat([it.freq === 'semanal' ? (p.dia || p.venc) : (p.mes || String(p.venc || '').slice(0, 7))]); it.parcelas = (it.parcelas || []).filter(q => q !== p);
+      }
+    } else {   // compra parcelada: as parcelas escolhidas vão para o novo lançamento; as demais ficam (os dois ficam "travados" para não regerar parcelas na edição)
+      novo.parcelas = alvo.map(copiar); novo.valor = novo.parcelas.reduce((a, q) => a + cents(q.valor), 0) / 100; novo.fatiado = true;
+      it.parcelas = (it.parcelas || []).filter(q => !movidas.has(q)); it.valor = it.parcelas.reduce((a, q) => a + cents(q.valor), 0) / 100; it.fatiado = true;
+    }
+    d.pagar.push(novo); ajustaNota(it);
+    if (!(it.parcelas || []).length) d.pagar = d.pagar.filter(x => x !== it);   // a repetição antiga ficou sem nenhuma ocorrência: sai
+    return { movidas: alvo.length, itemId: novo.id };
+  }
+  // Opções do campo "Em qual fatura entra?": automática + vencimentos próximos do cartão de destino (mostra o que a fatura já tem; fatura já paga fica desabilitada)
+  function opcoesDestino(d, it, p, dest) {
+    const nat = naturalNoCartao(it, p, dest); if (dest.mesmoDia) return [{ v: '', t: 'Automático — vence ' + br(nat.venc) + ' (mesmo dia da compra, no mês seguinte)' }];
+    const fats = faturasDoCartao(d, dest.id), info = fk => { const f = fats.find(x => x.fatura === fk); return f ? (f.pago > 0.004 ? ' · já paga' : (f.total > 0.004 ? ' · já tem ' + R$(f.total) : '')) : ''; };
+    const out = [{ v: '', t: 'Automático — pela data da compra: vence ' + br(nat.venc) + ' (fatura de ' + rotMes(nat.fatura) + ')' + info(nat.fatura), off: (fats.find(x => x.fatura === nat.fatura) || {}).pago > 0.004 }];
+    for (let i = -1; i <= 8; i++) { const mv = somaMes(nat.venc.slice(0, 7), i), f = fatDoVenc(dest, mv), jaPaga = ((fats.find(x => x.fatura === f.fatura) || {}).pago || 0) > 0.004; out.push({ v: mv, t: br(f.venc) + ' — fatura de ' + rotMes(f.fatura) + info(f.fatura), off: jaPaga }); }
+    return out;
   }
   // Saldo acumulado no fim de um mês: saldo inicial + vencimentos até o mês − pagamentos até o mês (o que não foi baixado acumula).
   // opc.semCartao: só contas fora do cartão (o cartão aparece pela fatura).
@@ -238,7 +322,7 @@
     if (l.classe) return l.valor < 0 ? 'D Despesa — ' + (l.classe.categoria || 'Gastos') + ' · C ' + banco : 'D ' + banco + ' · C Receita — ' + (l.classe.categoria || 'Entradas');
     return '';
   }
-  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio };
+  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio };
 
   // Símbolo de cada bandeira (desenho simples em SVG, sem imagem externa). Bandeira própria/desconhecida: cartão genérico com as iniciais.
   function bandeiraSvg(nome, h) {
@@ -289,6 +373,7 @@
   const MOB_ABAS = ['movimentacao', 'cartoes', 'mercado', 'saldo'];
   const ABAS = [['movimentacao', ICO_MOV, 'Movimentação', 'Movim.'], ['extrato', '🏦', 'Extrato bancário', 'Extrato'], ['cartoes', CARTAO, 'Cartões de crédito', 'Cartões'], ['emprestimos', ICO_EMP, 'Empréstimos', 'Empr.'], ['financiamentos', ICO_FIN, 'Financiamentos', 'Financ.'], ['parcelamentos', ICO_PAR, 'Parcelamentos', 'Parcel.'], ['notas', ICO_NF, 'Documentos', 'Docs'], ['mercado', ICO_MERC, 'Mercado', 'Mercado'], ['saldo', '⚖', 'Saldo', 'Saldo'], ['caixa', ICO_CX, 'Saldo por caixa', 'Caixa'], ['acumulado', '📈', 'Acumulado', 'Acumul.'], ['dre', '📑', 'DRE', 'DRE']];
   const B = (txt, on, cls, ttl) => '<button class="btn ' + (cls || 'bo') + ' bsm" ' + (ttl ? 'title="' + E(ttl) + '" ' : '') + 'onclick="' + on + '">' + txt + '</button>';
+  const btnTransf = (d, x) => (x && !x.p.pago && (d.cartoes || []).length > 1 && !bloqueioTransf(x.item, x.p)) ? B('⇄', "kcbmPf.transferirForm('" + x.item.id + "'," + x.p.n + ")", 'bo', 'Transferir para outro cartão (só esta fatura ou daqui em diante)') + ' ' : '';
   const IN = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--white);color:var(--ink);font:inherit;font-size:13px';
   const TH = 'padding:7px 9px;text-align:left;font-size:11.5px;white-space:nowrap;background:var(--ink2);color:#fff';
   const TD = 'padding:6px 9px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top';
@@ -804,7 +889,7 @@
         const sit = viaP ? '<span style="color:#a78bfa">quitada por parcelamento</span>' : quit ? '<span style="color:var(--teal)">paga</span>' : (r.atras ? '<span style="color:#dc2626">atrasada</span>' : 'em aberto');
         const acao = viaP ? '' : quit ? (f.linhas.some(x => x.p.baixaFatura) ? B('↩ Desfazer', "kcbmPf.faturaDesfazBaixa('" + c.id + "','" + f.fatura + "')") : '') : B('✔ Dar baixa', "kcbmPf.faturaBaixa('" + c.id + "','" + f.fatura + "')", 'bp');
         let h = '<tr style="cursor:pointer' + (quit ? ';background:rgba(59,130,246,.16)' : '') + '" onclick="kcbmPf.movAbrir(\'' + key + '\')">' + '<td style="' + TD + ';width:26px;text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="kpfMovChk" data-v="' + cents(-(quit ? f.total : f.aberto)) + '" data-ab="' + (quit ? 0 : 1) + '" onclick="event.stopPropagation();kcbmPf.movSelCalc()"></td>' + td(br(f.venc)) + td(quit && r.ord !== f.venc ? br(r.ord) : (quit ? br(f.venc) : '')) + td(badge) + td('<span style="display:inline-flex;align-items:center;gap:6px"><span style="font-size:11px">' + (aberta ? '▼' : '▶') + '</span>' + emissorLogo(emissorDe(c), 20) + '<b>' + E(c.nome) + '</b> <span style="color:var(--slate);font-size:11.5px">fatura de ' + rotMes(f.fatura) + ' · ' + f.linhas.length + ' lançamento(s)</span></span>') + td('Cartão de crédito') + td('<span style="color:#dc2626"' + (quit && f.difBaixa ? ' title="Fatura de ' + R$(f.total) + '; pago ' + R$(fReal) + ' (diferença ' + R$(f.difBaixa) + ')"' : '') + '>' + R$(-fReal) + '</span>', 1) + td(sit) + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + acao + '</td></tr>';
-        if (aberta) h += '<tr><td colspan="9" style="padding:0;background:rgba(127,127,127,.07)"><div style="padding:6px 12px 10px 38px"><table style="width:100%;border-collapse:collapse">' + f.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td(E(x.item.tipo || '')) + td(R$(-x.p.valor), 1) + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + B('✏️', "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar esta compra') + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir esta compra') + '</td></tr>').join('') + '</table></div></td></tr>';
+        if (aberta) h += '<tr><td colspan="9" style="padding:0;background:rgba(127,127,127,.07)"><div style="padding:6px 12px 10px 38px"><table style="width:100%;border-collapse:collapse">' + f.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item) + seloTransf(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td(E(x.item.tipo || '')) + td(R$(-x.p.valor), 1) + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + btnTransf(d, x) + B('✏️', "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar esta compra') + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir esta compra') + '</td></tr>').join('') + '</table></div></td></tr>';
         return h;
       }
       const { it, p } = r, v = pag ? -p.valor : p.valor; if (p.pago) { if (!p.via) { if (pag) pagoT += p.valor; else recebT += p.valor; } } else if (pag) aPagar += p.valor; else aReceber += p.valor;
@@ -845,11 +930,11 @@
         const ab = !!ST.movAberto['f|' + c.id + '|' + f.fatura];
         linhas.push('<tr style="' + (ST.mesFatura === f.fatura ? 'background:rgba(20,184,166,.12)' : '') + ';cursor:pointer" onclick="kcbmPf.faturaSel(\'' + f.fatura + '\')">' + td('<span style="display:inline-flex;align-items:center;gap:8px"><span onclick="event.stopPropagation()">' + B(ab ? '▼' : '▶', "kcbmPf.faturaAbrir('" + c.id + "','" + f.fatura + "')", 'bo', 'Ver as compras que formam esta fatura') + '</span><b>' + rotMes(f.fatura) + '</b></span>') + td(br(f.venc)) + td(R$(f.total), 1) + td(R$(f.pago), 1) + td('<b style="color:' + (f.aberto > 0.004 ? '#dc2626' : 'var(--teal)') + '">' + R$(f.aberto) + '</b>', 1) + '</tr>');
         if (ab) linhas.push('<tr><td colspan="5" style="padding:0;background:rgba(127,127,127,.07)"><div style="padding:6px 12px 10px 38px"><table style="width:100%;border-collapse:collapse"><tr><th style="' + TD + ';text-align:left">Data</th><th style="' + TD + ';text-align:left">Compra</th><th style="' + TD + ';text-align:left">Parcela</th><th style="' + TD + ';text-align:left">Tipo</th><th style="' + TD + ';text-align:right">Valor</th><th style="' + TD + '"></th></tr>'
-          + f.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td(E(x.item.tipo || '')) + td(R$(-x.p.valor), 1) + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + (x.p.pago ? '' : B('✏️', x.item.manual ? "kcbmPf.saldoCartaoEditar('" + x.item.id + "')" : "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar')) + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir') + '</td></tr>').join('')
+          + f.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item) + seloTransf(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td(E(x.item.tipo || '')) + td(R$(-x.p.valor), 1) + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + btnTransf(d, x) + (x.p.pago ? '' : B('✏️', x.item.manual ? "kcbmPf.saldoCartaoEditar('" + x.item.id + "')" : "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar')) + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir') + '</td></tr>').join('')
           + '<tr style="font-weight:700"><td colspan="4" style="' + TD + ';text-align:right">Total da fatura</td><td style="' + TD + ';text-align:right;white-space:nowrap">' + R$(-f.total) + '</td><td style="' + TD + '"></td></tr></table></div></td></tr>');
       });
       const fs = fats.find(f => f.fatura === ST.mesFatura);
-      const compras = fs ? tabela([{ t: 'Compra' }, { t: 'A quem pago' }, { t: 'Parcela' }, { t: 'Valor', r: 1 }, { t: 'Situação' }, { t: '' }], fs.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td('<span style="color:' + cor(x.p.valor) + '">' + R$(x.p.valor) + '</span>', 1) + td(x.p.pago ? '<span style="color:var(--teal)">paga em ' + br(x.p.dataPago) + '</span>' : 'em aberto') + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + (x.p.pago ? '' : B('✏️', x.item.manual ? "kcbmPf.saldoCartaoEditar('" + x.item.id + "')" : "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar')) + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir') + '</td></tr>'), '') : '';
+      const compras = fs ? tabela([{ t: 'Compra' }, { t: 'A quem pago' }, { t: 'Parcela' }, { t: 'Valor', r: 1 }, { t: 'Situação' }, { t: '' }], fs.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item) + seloTransf(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td('<span style="color:' + cor(x.p.valor) + '">' + R$(x.p.valor) + '</span>', 1) + td(x.p.pago ? '<span style="color:var(--teal)">paga em ' + br(x.p.dataPago) + '</span>' : 'em aberto') + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + btnTransf(d, x) + (x.p.pago ? '' : B('✏️', x.item.manual ? "kcbmPf.saldoCartaoEditar('" + x.item.id + "')" : "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar')) + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir') + '</td></tr>'), '') : '';
       det = '<div style="margin-top:16px"><div style="font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:8px">' + emissorLogo(emissorDe(c), 24) + 'Faturas — ' + E(c.nome) + ' ' + B('+ Saldo inicial', "kcbmPf.faturaManual('" + c.id + "')", 'bo', 'Informe quanto você já deve numa fatura que existe (ex.: a de novembro), sem detalhar as compras') + (prox ? ' <span style="font-weight:400;color:var(--slate)">· próxima a pagar: ' + rotMes(prox.fatura) + ', vence ' + br(prox.venc) + ', <b style="color:#dc2626">' + R$(prox.aberto) + '</b></span>' : '') + ' ' + B('+ Conta a pagar', "kcbmPf.tituloForm('pagar',{forma:'cartao',cartaoId:'" + c.id + "'})", 'bp', 'Lança uma compra neste cartão (aparece também na Movimentação)') + ' ' + B('+ Conta a receber', "kcbmPf.tituloForm('receber')", 'bp', 'Lança uma receita (aparece também na Movimentação)') + '</div>'
         + tabela([{ t: 'Fatura (fechamento)' }, { t: 'Vencimento' }, { t: 'Total', r: 1 }, { t: 'Pago', r: 1 }, { t: 'Em aberto', r: 1 }], linhas, 'Nenhuma compra neste cartão ainda.')
         + (fs ? '<div style="margin-top:12px;display:flex;align-items:center;gap:10px"><b>Compras da fatura de ' + rotMes(fs.fatura) + '</b>' + B('⚖ Ajustar fatura', "kcbmPf.faturaAjuste('" + c.id + "','" + fs.fatura + "')", 'bo', 'Informe o valor correto da fatura e o site lança a diferença como ajuste') + (fs.aberto > 0.004 ? B('✔ Dar baixa', "kcbmPf.faturaBaixa('" + c.id + "','" + fs.fatura + "')", 'bp', 'Marca a fatura inteira como paga na data que você informar') : '') + (fs.pago > 0.004 ? B('↩ Desfazer baixa', "kcbmPf.faturaDesfazBaixa('" + c.id + "','" + fs.fatura + "')", 'bo', 'Volta a fatura para em aberto (só as baixas feitas por aqui)') : '') + '</div>' + compras : '<div style="font-size:12px;color:var(--slate);margin-top:6px">Clique numa fatura para ver as compras dela e ajustar o valor.</div>') + '</div>';
@@ -1213,14 +1298,14 @@
     },
     tituloEditar(tipo, id, n) {
       const d = dadosAtual(), it = (d[tipo] || []).find(x => x.id === id); if (!it) return; if (it.rec && n != null) { K.tituloEditarRec(tipo, id, n); return; } if ((it.parcelas || []).some(q => q.pago)) { root.toast('Já tem parcela paga/recebida. O site não edita o que já foi pago ou recebido. Para mudar o valor de uma ocorrência em aberto use o botão Parcelas; para mexer no resto, desfaça a baixa primeiro.', 'err'); return; } if (it.manual) { K.saldoCartaoEditar(id); return; }
-      const pag = tipo === 'pagar', cartao = it.cartaoId ? d.cartoes.find(c => c.id === it.cartaoId) : null, temPago = (it.parcelas || []).some(p => p.pago), travaValor = !!(it.rec || temPago);
+      const pag = tipo === 'pagar', cartao = it.cartaoId ? d.cartoes.find(c => c.id === it.cartaoId) : null, temPago = (it.parcelas || []).some(p => p.pago), travaValor = !!(it.rec || temPago || it.fatiado);
       const mvAtual = it.vencFat || ((it.parcelas || [])[0] && (it.parcelas[0].venc || '').slice(0, 7)) || '';
       const corpo = campo('Data da compra / lançamento', inp('kpfEData', it.data || hoje(), 'date')) + campo(pag ? 'A quem pago' : 'De quem recebo', inp('kpfEQuem', it[pag ? 'fornecedor' : 'cliente'] || '', 'text', 'maxlength="100" list="kpfDL" autocomplete="off"') + datalistTerc('kpfDL', pag ? 'fornecedor' : 'cliente'))
         + (pag ? campo('Por quem eu pago (opcional)', inp('kpfEPQ', it.porQuem || '', 'text', 'maxlength="80" list="kpfDLPQ" autocomplete="off"') + datalistPorQuem('kpfDLPQ')) : '')
         + (it.pedido ? campo('Número do pedido', inp('kpfENum', it.numero || '', 'text', 'maxlength="40"')) : '') + (it.itens && it.itens.length ? '<div style="font-size:12px;font-weight:600;margin:2px 0 4px">Itens (tipo, produto/serviço' + (it.pedido ? ', vendedor' : '') + ' e valor)</div><div id="kpfLinhas">' + it.itens.map(l => linhaLn(l, !!it.pedido)).join('') + '</div>' + dlDesc(d) + (it.pedido ? datalistTerc('kpfDL', 'fornecedor') : '') + (travaValor ? '<div style="font-size:11px;color:var(--slate);margin-bottom:8px">Já há parcela baixada: dá para mudar tipo e descrição, mas não os valores.</div>' : '')
           : campo(pag ? 'Tipo de gasto' : 'Tipo de receita', selTipo('kpfETipo', pag ? 'gasto' : 'receita', it.tipo || '')) + (false ? campo('Descrição (produto ou serviço)', inp('kpfEDesc', it.desc || '', 'text', 'maxlength="100" list="kpfDLD" autocomplete="off"') + dlDesc(d)) : ''))
-        + campo('Valor total (R$)', inp('kpfEValor', String(it.valor).replace('.', ','), 'text', 'inputmode="decimal"' + (travaValor ? ' disabled' : '')), travaValor ? (it.rec ? 'Em repetição: para mudar o valor de uma ocorrência use "Parcelas".' : 'Já há parcela baixada: o valor e a fatura não podem mudar aqui. Desfaça a baixa antes.') : (it.parcelado ? 'Será dividido nas ' + it.n + ' parcelas.' : ''))
-        + (cartao && !it.rec ? campo('Em qual fatura entra? (1º vencimento)', sel('kpfEFat', opcoesFatura(cartao, it.data).map((o, i) => o).filter(o => true), it.vencFat || ''), temPago ? 'Já há parcela baixada: a fatura não pode mudar.' : 'Mude para jogar a compra em outra fatura. Hoje: ' + (mvAtual ? br(((it.parcelas || [])[0] || {}).venc) : '')) : '')
+        + campo('Valor total (R$)', inp('kpfEValor', String(it.valor).replace('.', ','), 'text', 'inputmode="decimal"' + (travaValor ? ' disabled' : '')), travaValor ? (it.rec ? 'Em repetição: para mudar o valor de uma ocorrência use "Parcelas".' : (it.fatiado && !temPago) ? 'Esta compra foi dividida entre cartões: o valor e a fatura não mudam aqui. Use o botão Parcelas ou ⇄ Transferir.' : 'Já há parcela baixada: o valor e a fatura não podem mudar aqui. Desfaça a baixa antes.') : (it.parcelado ? 'Será dividido nas ' + it.n + ' parcelas.' : ''))
+        + (cartao && !it.rec ? campo('Em qual fatura entra? (1º vencimento)', sel('kpfEFat', opcoesFatura(cartao, it.data).map((o, i) => o).filter(o => true), it.vencFat || ''), (temPago || it.fatiado) ? (temPago ? 'Já há parcela baixada: a fatura não pode mudar.' : 'Para mudar a fatura use ⇄ Transferir.') : 'Mude para jogar a compra em outra fatura. Hoje: ' + (mvAtual ? br(((it.parcelas || [])[0] || {}).venc) : '')) : '')
         + (!cartao && !it.rec && !it.parcelado ? campo('Vencimento', inp('kpfEVenc', ((it.parcelas || [])[0] || {}).venc || '', 'date' + (temPago ? '' : ''), temPago ? 'disabled' : '')) : '');
       const m = modal('Editar — ' + E(it[pag ? 'fornecedor' : 'cliente']), corpo, mm => {
         const quem = (val(mm, 'kpfEQuem') || '').trim(), data = val(mm, 'kpfEData'), v = num(val(mm, 'kpfEValor'));
@@ -1243,7 +1328,7 @@
         }
         registrarTerceiro(quem, pag ? 'fornecedor' : 'cliente'); gravarDados(ST.pf, dd); render(); root.toast('Alterado.', 'ok');
       }, 'Salvar', 560);
-      const sf = m.querySelector('#kpfEFat'); if (sf) { sf.value = it.vencFat || ''; if (temPago) sf.disabled = true; }
+      const sf = m.querySelector('#kpfEFat'); if (sf) { sf.value = it.vencFat || ''; if (temPago || it.fatiado) sf.disabled = true; }
       if (it.itens && it.itens.length) { ligaLn(m, d, !!it.pedido); m.querySelectorAll('.lnX').forEach(b => { b.style.display = 'none'; }); if (travaValor) m.querySelectorAll('.lnV').forEach(i => { i.disabled = true; }); }
     },
     tituloVer(tipo, id) {
@@ -1302,6 +1387,44 @@
       m.querySelector('#kpfNomeC').addEventListener('input', e => { e.target.dataset.auto = '0'; }); m.querySelector('#kpfEmis').onchange = em; m.querySelector('#kpfEmLogo').innerHTML = val(m, 'kpfEmis') ? emissorLogo(val(m, 'kpfEmis'), 40) : '';
       const marcarCor = () => { const v = val(m, 'kpfCor') || ''; m.querySelectorAll('#kpfCores button').forEach(b => { const on = (b.dataset.cor || '') === v; b.style.borderColor = on ? '#111827' : (b.dataset.cor ? 'transparent' : 'var(--border)'); b.style.boxShadow = on ? '0 0 0 2px #fff inset' : ''; b.textContent = on && b.dataset.cor ? '✓' : ''; }); const nm = CORES_CARTAO.find(x => x[1] === v); m.querySelector('#kpfCorNome').textContent = nm ? 'Cor escolhida: ' + nm[0] : 'Sem cor (branco)'; };
       m.querySelectorAll('#kpfCores button').forEach(b => { b.onclick = () => { m.querySelector('#kpfCor').value = b.dataset.cor || ''; marcarCor(); }; }); marcarCor();
+    },
+    // Transferir um lançamento da fatura de um cartão para a de outro: só esta fatura, ou desta em diante (definitivo). Para voltar, repete-se escolhendo o cartão de origem.
+    transferirForm(itemId, n) {
+      const d = dadosAtual(), it = (d.pagar || []).find(x => x.id === itemId), p = it && (it.parcelas || []).find(q => q.n === n); if (!it || !p) return;
+      const bl = bloqueioTransf(it, p); if (bl) { root.toast(bl, 'err'); return; }
+      const orig = (d.cartoes || []).find(c => c.id === it.cartaoId), outros = (d.cartoes || []).filter(c => c.id !== it.cartaoId);
+      if (!orig || !outros.length) { root.toast('Cadastre outro cartão na aba Cartões de crédito para poder transferir.', 'err'); return; }
+      const temProx = !!it.rec || (it.parcelas || []).some(q => !q.pago && +q.n > +p.n);
+      const qual = it.rec ? (it.freq === 'semanal' ? br(p.venc) : rotMes(p.mes || String(p.venc || '').slice(0, 7))) : (it.parcelado ? 'parcela ' + p.n + '/' + it.n : 'esta compra');
+      const volta = it.transf && outros.find(c => c.id === it.transf.deId);
+      const corpo = '<div style="font-size:13px;line-height:1.55;margin-bottom:10px"><b>' + E(it.fornecedor) + '</b>' + seloPorQuem(it) + ' · <b>' + R$(p.valor) + '</b>' + (it.rec ? ' · ↻ ' + recRot(it) : (it.parcelado ? ' · parcela ' + p.n + '/' + it.n : '')) + '<br>Hoje está na fatura de <b>' + rotMes(p.fatura) + '</b> (vence ' + br(p.venc) + ') do cartão <b>' + E(orig.nome) + '</b>.' + (it.transf ? '<br><span style="color:var(--slate);font-size:12px">⇄ Já foi transferida do cartão ' + E(it.transf.de) + (it.transf.em ? ' em ' + br(it.transf.em) : '') + '.</span>' : '') + '</div>'
+        + campo('Para qual cartão?', sel('kpfTrCartao', outros.map(c => [c.id, c.nome + (c.bandeira ? ' — ' + c.bandeira : '')]), volta ? volta.id : outros[0].id))
+        + campo('Em qual fatura entra? (vencimento)', '<div id="kpfTrFatBox"></div>', 'Mostra o que a fatura já tem. Fatura já paga não pode receber.')
+        + campo('Vale para…', sel('kpfTrModo', [['so', 'Só esta (' + qual + ') — as outras ficam como estão']].concat(temProx ? [['frente', it.rec ? 'Esta e todas as seguintes — passa a ser neste cartão (definitivo)' : 'Esta e as parcelas seguintes em aberto']] : []), 'so'))
+        + '<div id="kpfTrPrev" style="font-size:12.5px;line-height:1.55;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:rgba(127,127,127,.08)"></div>'
+        + '<div style="font-size:11.5px;color:var(--slate);margin-top:8px">O que já foi pago nunca muda. Para voltar depois, abra a cobrança no outro cartão, clique em ⇄ e escolha este cartão a partir do mês que quiser.</div>';
+      const m = modal('Transferir para outro cartão', corpo, mm => {
+        const dd = dadosAtual(), pl = planoTransferencia(dd, itemId, n, val(mm, 'kpfTrCartao'), val(mm, 'kpfTrFat') || '', val(mm, 'kpfTrModo') || 'so');
+        if (pl.erro) { root.toast(pl.erro, 'err'); return false; }
+        if (pl.alvo.length > 1 && !confirm('Passar ' + pl.alvo.length + ' lançamentos de "' + (pl.it.fornecedor || '') + '" para o cartão ' + pl.dest.nome + ', a partir de ' + qual + '?\n\nO que já foi pago não muda. Para voltar, é só repetir a transferência escolhendo o cartão ' + pl.orig.nome + '.')) return false;
+        const a0 = pl.alvo[0]; aplicarTransferencia(dd, pl); sincronizarTaxasCartao(dd); gravarDados(ST.pf, dd); render();
+        root.toast('Transferido para ' + pl.dest.nome + ': fatura de ' + rotMes(a0.fatura) + ' (vence ' + br(a0.venc) + ')' + (pl.alvo.length > 1 ? ' — ' + pl.alvo.length + ' lançamentos' : '') + '.', 'ok');
+      }, 'Transferir', 560);
+      const fatBox = m.querySelector('#kpfTrFatBox'), prevBox = m.querySelector('#kpfTrPrev');
+      const atualizaPrev = () => {
+        const pl = planoTransferencia(d, itemId, n, val(m, 'kpfTrCartao'), val(m, 'kpfTrFat') || '', val(m, 'kpfTrModo') || 'so');
+        if (pl.erro) { prevBox.innerHTML = '<span style="color:#b45309">' + E(pl.erro) + '</span>'; return; }
+        const a0 = pl.alvo[0], aN = pl.alvo[pl.alvo.length - 1], k = pl.alvo.length;
+        prevBox.innerHTML = 'Vai para o cartão <b>' + E(pl.dest.nome) + '</b>, na fatura de <b>' + rotMes(a0.fatura) + '</b> (vence <b>' + br(a0.venc) + '</b>)' + '.' + (k > 1 ? (it.rec ? '<br>As próximas cobranças também passam para este cartão (' + (k - 1) + ' já previstas, até ' + br(aN.venc) + '); as futuras entram nele sozinhas.' : '<br>As outras ' + (k - 1) + ' parcelas seguem no mesmo cartão, mês a mês, até ' + br(aN.venc) + '.') : (it.rec && pl.modo === 'frente' ? '<br>As futuras entram nele sozinhas.' : ''));
+      };
+      const montaFat = () => {
+        const dest = outros.find(c => c.id === val(m, 'kpfTrCartao')); if (!dest) { fatBox.innerHTML = ''; prevBox.innerHTML = ''; return; }
+        if (!cartaoPronto(dest)) { fatBox.innerHTML = '<div style="font-size:12px;color:#b45309">Este cartão ainda não tem fechamento e vencimento. Clique no lápis do cartão e preencha.</div>'; atualizaPrev(); return; }
+        const ops = opcoesDestino(d, it, p, dest), mNat = naturalNoCartao(it, p, dest).venc.slice(0, 7), ok = ops.find(o => !o.off && (o.v === '' || o.v >= mNat));
+        fatBox.innerHTML = '<select id="kpfTrFat" style="' + IN + '">' + ops.map(o => '<option value="' + E(o.v) + '"' + (o.off ? ' disabled' : '') + '>' + E(o.t) + '</option>').join('') + '</select>';
+        const sf = fatBox.querySelector('#kpfTrFat'); if (ok) sf.value = ok.v; sf.onchange = atualizaPrev; atualizaPrev();
+      };
+      m.querySelector('#kpfTrCartao').onchange = montaFat; m.querySelector('#kpfTrModo').onchange = atualizaPrev; montaFat();
     },
     faturaBaixa(cartaoId, fatura) {
       const d = dadosAtual(), c = (d.cartoes || []).find(x => x.id === cartaoId), bancos = d.bancos || [], padrao = bancos.some(b => b.id === ST.ultBancoBaixa) ? ST.ultBancoBaixa : (bancos.length === 1 ? bancos[0].id : '');
