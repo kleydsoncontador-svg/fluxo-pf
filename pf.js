@@ -151,6 +151,14 @@
     }));
     return k;
   }
+  // Saldo inicial de fatura criado antes de 25/12/2026 guardava a fatura como o mês do VENCIMENTO. Quando o cartão vence antes de fechar (ex.: fecha 26, vence 9),
+  // a fatura é o mês anterior e o saldo caía junto com a fatura seguinte (somava com o que já estava pago). Só muda o rótulo da fatura; valor e pagamento ficam como estão.
+  function acertarFaturaSaldoInicial(d) {
+    let mu = false;
+    (d.pagar || []).forEach(it => { if (!it.manual || it.forma !== 'cartao') return; const c = (d.cartoes || []).find(x => x.id === it.cartaoId); if (!c || c.mesmoDia || !cartaoPronto(c)) return;
+      (it.parcelas || []).forEach(q => { if (!q.venc || String(q.fatura || '').length !== 7) return; const f = fatDoVenc(c, String(q.venc).slice(0, 7)).fatura; if (f !== q.fatura) { q.fatura = f; mu = true; } }); });
+    return mu;
+  }
   function bloqueioTransf(it, p) {   // motivo pelo qual NÃO dá para transferir (vazio = pode)
     if (!it || it.forma !== 'cartao' || !it.cartaoId) return 'Só compras no cartão de crédito podem ser transferidas.';
     if (p && p.pago) return 'Essa parcela já foi paga: o site não mexe no que já foi pago. Desfaça a baixa antes.';
@@ -387,7 +395,7 @@
   const IN = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--white);color:var(--ink);font:inherit;font-size:13px';
   const TH = 'padding:7px 9px;text-align:left;font-size:11.5px;white-space:nowrap;background:var(--ink2);color:#fff';
   const TD = 'padding:6px 9px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top';
-  const dadosAtual = () => { const d = lerDados(ST.pf); let mu = garantirRecorrencias(d, somaMes(fechMes(), LIMITE_MESES)); if (garantirBancos(d)) mu = true; if (garantirInfinitePay(d)) mu = true; if (parearTransferencias(d)) mu = true; if (sincronizarTaxasCartao(d)) mu = true; if (mu) gravarDados(ST.pf, d); return d; };
+  const dadosAtual = () => { const d = lerDados(ST.pf); let mu = garantirRecorrencias(d, somaMes(fechMes(), LIMITE_MESES)); if (garantirBancos(d)) mu = true; if (garantirInfinitePay(d)) mu = true; if (acertarFaturaSaldoInicial(d)) mu = true; if (parearTransferencias(d)) mu = true; if (sincronizarTaxasCartao(d)) mu = true; if (mu) gravarDados(ST.pf, d); return d; };
   const pfAtual = () => lerLista().find(x => x.id === ST.pf);
   // Tabela com cabeçalho congelado (fica visível ao rolar) e linha de filtros logo abaixo (um campo por coluna; filtra na hora, sem recarregar).
   function tabela(cols, linhas, vazio, semFiltro) {
@@ -1784,9 +1792,9 @@
       modal('Saldo inicial — ' + E(c0.nome), campo('Mês do vencimento', inp('kpfFmMes', fechMes(), 'month'), 'Vence dia ' + c0.vencimento + ' desse mês.') + campo('Saldo inicial (R$)', inp('kpfFmVal', '', 'text', 'inputmode="decimal" placeholder="0,00"'), 'Entra como um total só, sem detalhar as compras. Se a fatura desse mês já existir, o saldo é somado a ela. Depois você pode editar ou excluir na linha.'), m => {
         const mes = val(m, 'kpfFmMes'), v = num(val(m, 'kpfFmVal'));
         if (!/^\d{4}-\d{2}$/.test(mes || '') || !(v > 0)) { root.toast('Informe o mês e um valor maior que zero.', 'err'); return false; }
-        const dd = dadosAtual(), venc = diaNoMes(mes, +c0.vencimento);
-        dd.pagar.push({ id: uid(), data: hoje(), fornecedor: 'Saldo inicial', tipo: 'Saldo inicial', valor: v, parcelado: false, n: 1, forma: 'cartao', cartaoId, manual: true, parcelas: [{ n: 1, fatura: mes, venc, valor: v, pago: false, dataPago: null }] });
-        gravarDados(ST.pf, dd); ST.mesFatura = mes; render(); root.toast('Saldo inicial de ' + rotMes(mes) + ' registrado.', 'ok');
+        const dd = dadosAtual(), fd = c0.mesmoDia ? { fatura: mes, venc: diaNoMes(mes, +c0.vencimento || 1) } : fatDoVenc(c0, mes), venc = fd.venc;   // a fatura é o mês do FECHAMENTO (quando vence antes de fechar, é o mês anterior ao do vencimento)
+        dd.pagar.push({ id: uid(), data: hoje(), fornecedor: 'Saldo inicial', tipo: 'Saldo inicial', valor: v, parcelado: false, n: 1, forma: 'cartao', cartaoId, manual: true, parcelas: [{ n: 1, fatura: fd.fatura, venc, valor: v, pago: false, dataPago: null }] });
+        gravarDados(ST.pf, dd); ST.mesFatura = fd.fatura; render(); root.toast('Saldo inicial de ' + rotMes(mes) + ' registrado.', 'ok');
       }, 'Salvar');
     },
     faturaAjuste(cartaoId, fatura) {
