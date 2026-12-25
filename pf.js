@@ -408,11 +408,31 @@
   function aplicarFiltroTabela(t) {
     const f = FILTROS[t.getAttribute('data-sig')] || {}, ks = Object.keys(f).filter(k => f[k]);
     t.querySelectorAll('.kpfFiltroIn').forEach(inp => { const v = f[inp.getAttribute('data-i')] || ''; if (inp.value !== v) inp.value = v; });
-    let visivel = true; const rows = Array.from(t.tBodies[0] ? t.tBodies[0].rows : []);
-    rows.forEach(r => {
+    let visivel = true, filtrada = null; const rows = Array.from(t.tBodies[0] ? t.tBodies[0].rows : []);
+    const casa = (k, txt) => norm(txt).indexOf(norm(f[k])) >= 0, R = x => R$(x);
+    // Linha de fatura de cartão (data-lin = lançamentos dentro dela): o filtro de Descrição/Tipo/Valor também procura DENTRO da fatura.
+    // Se só alguns lançamentos casam, a fatura aparece com o valor SÓ deles (e, se aberta, só eles aparecem).
+    const reset = r => { const n = r.querySelector('.kpfFatN'), v = r.querySelector('.kpfFatV'); if (n && n.dataset.o != null) { n.textContent = n.dataset.o; delete n.dataset.o; } if (v && v.dataset.o != null) { v.textContent = v.dataset.o; v.title = v.dataset.t || ''; delete v.dataset.o; delete v.dataset.t; } };
+    rows.forEach((r, ri) => {
       const sub = r.cells.length === 1 && r.cells[0].colSpan > 1;
-      if (sub) { if (rows.length > 1) r.style.display = visivel ? '' : 'none'; return; }
-      visivel = ks.every(k => norm(r.cells[+k] ? r.cells[+k].textContent : '').indexOf(norm(f[k])) >= 0); r.style.display = visivel ? '' : 'none';
+      if (sub) { if (rows.length > 1) r.style.display = visivel ? '' : 'none'; const ins = Array.from(r.querySelectorAll('table tr')); ins.forEach((x, i) => { x.style.display = (filtrada && filtrada.ok && !filtrada.ok[i]) ? 'none' : ''; }); return; }
+      filtrada = null; reset(r);
+      const lin = r.getAttribute('data-lin'); let L = null; if (lin) { try { L = JSON.parse(lin); } catch (x) { L = null; } }
+      const outros = ks.filter(k => ['4', '5', '6'].indexOf(k) < 0), itemK = ks.filter(k => ['4', '5', '6'].indexOf(k) >= 0);
+      let ok = outros.every(k => casa(k, r.cells[+k] ? r.cells[+k].textContent : ''));
+      if (ok && L && itemK.length) {
+        const rowOk = k => casa(k, r.cells[+k] ? r.cells[+k].textContent : '');
+        if (itemK.every(rowOk)) { ok = true; }   // o nome do cartão/tipo/valor da própria fatura já casa: mostra a fatura inteira
+        else {
+          const oks = L.map(x => itemK.every(k => rowOk(k) || (k === '4' ? casa(k, x[0]) : k === '5' ? casa(k, x[1]) : (casa(k, R(-x[2])) || casa(k, R(x[2])) || casa(k, String(x[2]).replace('.', ','))))));
+          const qt = oks.filter(Boolean).length; ok = qt > 0;
+          if (ok) { const soma = Math.round(L.reduce((a, x, i) => a + (oks[i] ? x[2] : 0), 0) * 100) / 100, n = r.querySelector('.kpfFatN'), v = r.querySelector('.kpfFatV');
+            if (n) { n.dataset.o = n.textContent; n.textContent = qt + ' de ' + L.length + ' lançamento(s) com o filtro'; }
+            if (v) { v.dataset.o = v.textContent; v.dataset.t = v.title || ''; v.textContent = R(-soma); v.title = 'Só o que casa com o filtro. Fatura inteira: ' + v.dataset.o; }
+            filtrada = { ok: oks }; }
+        }
+      } else if (ok && itemK.length) { ok = itemK.every(k => casa(k, r.cells[+k] ? r.cells[+k].textContent : '')); }
+      visivel = ok; r.style.display = visivel ? '' : 'none';
     });
   }
   function rotularTabelas() {
@@ -906,7 +926,8 @@
         if (quit) { if (!viaP) pagoT += fReal; } else aPagar += f.aberto;
         const sit = viaP ? '<span style="color:#a78bfa">quitada por parcelamento</span>' : quit ? '<span style="color:var(--teal)">paga</span>' : (r.atras ? '<span style="color:#dc2626">atrasada</span>' : 'em aberto');
         const acao = viaP ? '' : quit ? (f.linhas.some(x => x.p.baixaFatura) ? B('↩ Desfazer', "kcbmPf.faturaDesfazBaixa('" + c.id + "','" + f.fatura + "')") : '') : B('✔ Dar baixa', "kcbmPf.faturaBaixa('" + c.id + "','" + f.fatura + "')", 'bp');
-        let h = '<tr style="cursor:pointer' + (quit ? ';background:rgba(59,130,246,.16)' : '') + '" onclick="kcbmPf.movAbrir(\'' + key + '\')">' + '<td style="' + TD + ';width:26px;text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="kpfMovChk" data-v="' + cents(-(quit ? f.total : f.aberto)) + '" data-ab="' + (quit ? 0 : 1) + '" onclick="event.stopPropagation();kcbmPf.movSelCalc()"></td>' + td(br(f.venc)) + td(quit && r.ord !== f.venc ? br(r.ord) : (quit ? br(f.venc) : '')) + td(badge) + td('<span style="display:inline-flex;align-items:center;gap:6px"><span style="font-size:11px">' + (aberta ? '▼' : '▶') + '</span>' + emissorLogo(emissorDe(c), 20) + '<b>' + E(c.nome) + '</b> <span style="color:var(--slate);font-size:11.5px">fatura de ' + rotMes(f.fatura) + ' · ' + f.linhas.length + ' lançamento(s)</span></span>') + td('Cartão de crédito') + td('<span style="color:#dc2626"' + (quit && f.difBaixa ? ' title="Fatura de ' + R$(f.total) + '; pago ' + R$(fReal) + ' (diferença ' + R$(f.difBaixa) + ')"' : '') + '>' + R$(-fReal) + '</span>', 1) + td(sit) + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + acao + '</td></tr>';
+        const dLin = E(JSON.stringify(f.linhas.map(x => [String(x.item.fornecedor || '') + ' ' + String(seloPorQuem(x.item) || '').replace(/<[^>]*>/g, ' ') + ' ' + br(x.item.data), String(x.item.tipo || ''), Math.round(x.p.valor * 100) / 100])));
+        let h = '<tr data-lin="' + dLin + '" style="cursor:pointer' + (quit ? ';background:rgba(59,130,246,.16)' : '') + '" onclick="kcbmPf.movAbrir(\'' + key + '\')">' + '<td style="' + TD + ';width:26px;text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="kpfMovChk" data-v="' + cents(-(quit ? f.total : f.aberto)) + '" data-ab="' + (quit ? 0 : 1) + '" onclick="event.stopPropagation();kcbmPf.movSelCalc()"></td>' + td(br(f.venc)) + td(quit && r.ord !== f.venc ? br(r.ord) : (quit ? br(f.venc) : '')) + td(badge) + td('<span style="display:inline-flex;align-items:center;gap:6px"><span style="font-size:11px">' + (aberta ? '▼' : '▶') + '</span>' + emissorLogo(emissorDe(c), 20) + '<b>' + E(c.nome) + '</b> <span style="color:var(--slate);font-size:11.5px">fatura de ' + rotMes(f.fatura) + ' · <span class="kpfFatN">' + f.linhas.length + ' lançamento(s)</span></span></span>') + td('Cartão de crédito') + td('<span class="kpfFatV" style="color:#dc2626"' + (quit && f.difBaixa ? ' title="Fatura de ' + R$(f.total) + '; pago ' + R$(fReal) + ' (diferença ' + R$(f.difBaixa) + ')"' : '') + '>' + R$(-fReal) + '</span>', 1) + td(sit) + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + acao + '</td></tr>';
         if (aberta) h += '<tr><td colspan="9" style="padding:0;background:rgba(127,127,127,.07)"><div style="padding:6px 12px 10px 38px"><table style="width:100%;border-collapse:collapse">' + f.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item) + seloTransf(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td(E(x.item.tipo || '')) + td(R$(-x.p.valor), 1) + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + btnTransf(d, x) + B('✏️', "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar esta compra') + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir esta compra') + '</td></tr>').join('') + '</table></div></td></tr>';
         return h;
       }
