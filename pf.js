@@ -1299,6 +1299,7 @@
     extratoDesfazer(id, silencioso) {
       const dd = dadosAtual(), l = dd.extrato.find(x => x.id === id); if (!l) return;
       (l.baixa || []).forEach(b => { const it = (dd[b.tipo] || []).find(x => x.id === b.itemId); if (it) (it.parcelas || []).forEach(p => { if (p.n === b.n && p.extratoId === id) { p.pago = false; p.dataPago = null; delete p.extratoId; } }); });
+      { const idsAj = (l.baixa || []).map(b => b.itemId).filter(i => { const it = (dd.pagar || []).find(x => x.id === i); return it && it.ajustePagto; }); if (idsAj.length) dd.pagar = dd.pagar.filter(x => idsAj.indexOf(x.id) < 0); }   // o ajuste criado junto com a baixa some ao desfazer
       if (l.classe && l.classe.tipo === 'transferencia') { const par = l.classe.parId && dd.extrato.find(x => x.id === l.classe.parId); if (par && par.classe) { if (par.classe.auto) par.classe = null; else par.classe.parId = null; } }
       else if (l.classe) { const lista = l.valor < 0 ? 'gastos' : 'entradas'; dd[lista] = dd[lista].filter(x => x.extratoId !== id); }
       if (l.porBaixa) dd.extrato = dd.extrato.filter(x => x.id !== id); else { l.baixa = null; l.classe = null; } gravarDados(ST.pf, dd); if (!silencioso) render();
@@ -1319,6 +1320,13 @@
           const soma = sel2.reduce((a, x) => a + cents(x.p.valor), 0);
           if (soma !== cents(abs) && !confirm('A soma marcada (' + R$(soma / 100) + ') é diferente do valor do extrato (' + R$(abs) + '). Dar baixa mesmo assim?')) return false;
           l2.baixa = []; sel2.forEach(x => { const it = d2[tipo].find(y => y.id === x.it.id); const p = it.parcelas.find(q => q.n === x.p.n); p.pago = true; p.dataPago = l2.data; p.extratoId = id; l2.baixa.push({ tipo, itemId: it.id, n: p.n }); });
+          // 31/12/2026: pagamento de FATURA com valor diferente do cadastrado → a diferença vira "Ajuste de fatura" dentro da própria fatura (igual ao Dar baixa).
+          if (tipo === 'pagar' && soma !== cents(abs)) {
+            const its = sel2.map(x => d2.pagar.find(y => y.id === x.it.id)), fats = new Set(its.map(it => it && it.forma === 'cartao' ? it.cartaoId + '|' + (sel2.find(x => x.it.id === it.id).p.fatura) : 'x'));
+            if (fats.size === 1 && !fats.has('x')) { const it0 = its[0], p0 = sel2[0].p, dif = (cents(abs) - soma) / 100;
+              const aj = { id: uid(), data: l2.data, fornecedor: 'Ajuste de fatura (valor pago)', tipo: 'Ajuste', valor: dif, parcelado: false, n: 1, forma: 'cartao', cartaoId: it0.cartaoId, ajuste: true, ajustePagto: true, parcelas: [{ n: 1, fatura: p0.fatura, venc: p0.venc, valor: dif, pago: true, dataPago: l2.data, baixaFatura: true, extratoId: id }] };
+              d2.pagar.push(aj); l2.baixa.push({ tipo: 'pagar', itemId: aj.id, n: 1 }); }
+          }
         } else if (trB && !cat) {
           const ob = (d2.bancos || []).find(b => b.id === trB); if (!ob) { root.toast('Banco não encontrado.', 'err'); return false; }
           l2.classe = { tipo: 'transferencia', contraBancoId: ob.id, contraBanco: ob.nome, categoria: 'Transferência entre contas', parId: null }; parearTransferencias(d2);
