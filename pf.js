@@ -956,6 +956,8 @@
       (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < mini + '-01' && !p.via && !emTabela(p) && (!p.pago || (p.dataPago && p.dataPago > fimU))) pend += cents(p.valor); }));
       (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < mini + '-01' && !p.via && !emTabela(p) && (!p.pago || (p.dataPago && p.dataPago > fimU))) pend -= cents(p.valor); }));
       if (pend) html.push(rod('Pendências de meses anteriores ainda em aberto (líquido)', pend));
+      const linAba = saldoSerie(d).linhas.find(x => x.k === ultK);
+      if (linAba) { const dif = cents(linAba.fim) - sld; if (Math.abs(dif) >= 1) html.push(rod('Diferença entre o que foi baixado nas contas e o que saiu/entrou no banco pelo extrato (conferir lançamentos e baixas)', dif)); }
       html.push(rod('Saldo no fim de ' + rotMes(ultK) + ' (caixa + o que ainda vence) — igual à aba Saldo', null, true));
     }
     const chip = (k, t) => '<button class="btn ' + (fl === k ? 'bp' : 'bo') + ' bsm" onclick="kcbmPf.movFiltro(\'' + k + '\')">' + t + '</button>';
