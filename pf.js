@@ -389,7 +389,7 @@
   const isMob = () => { try { return window.matchMedia('(max-width:720px)').matches; } catch (e) { return false; } };
   try { window.matchMedia('(max-width:720px)').addEventListener('change', () => { try { render(); } catch (e) {} }); } catch (e) {}
   const MOB_ABAS = ['movimentacao', 'cartoes', 'mercado', 'saldo'];
-  const ABAS = [['movimentacao', ICO_MOV, 'Movimentação', 'Movim.'], ['extrato', '🏦', 'Extrato bancário', 'Extrato'], ['cartoes', CARTAO, 'Cartões de crédito', 'Cartões'], ['emprestimos', ICO_EMP, 'Empréstimos', 'Empr.'], ['financiamentos', ICO_FIN, 'Financiamentos', 'Financ.'], ['parcelamentos', ICO_PAR, 'Parcelamentos', 'Parcel.'], ['notas', ICO_NF, 'Documentos', 'Docs'], ['mercado', ICO_MERC, 'Mercado', 'Mercado'], ['saldo', '⚖', 'Saldo', 'Saldo'], ['caixa', ICO_CX, 'Saldo por caixa', 'Caixa'], ['acumulado', '📈', 'Acumulado', 'Acumul.'], ['dre', '📑', 'DRE', 'DRE']];
+  const ABAS = [['movimentacao', ICO_MOV, 'Movimentação', 'Movim.'], ['extrato', '🏦', 'Extrato bancário', 'Extrato'], ['cartoes', CARTAO, 'Cartões de crédito', 'Cartões'], ['emprestimos', ICO_EMP, 'Empréstimos', 'Empr.'], ['financiamentos', ICO_FIN, 'Financiamentos', 'Financ.'], ['parcelamentos', ICO_PAR, 'Parcelamentos', 'Parcel.'], ['notas', ICO_NF, 'Documentos', 'Docs'], ['mercado', ICO_MERC, 'Mercado', 'Mercado'], ['saldo', '⚖', 'Saldo', 'Saldo'], ['acumulado', '📈', 'Acumulado', 'Acumul.'], ['dre', '📑', 'DRE', 'DRE']];
   const B = (txt, on, cls, ttl) => '<button class="btn ' + (cls || 'bo') + ' bsm" ' + (ttl ? 'title="' + E(ttl) + '" ' : '') + 'onclick="' + on + '">' + txt + '</button>';
   const btnTransf = (d, x) => (x && !x.p.pago && (d.cartoes || []).length > 1 && !bloqueioTransf(x.item, x.p)) ? B('⇄', "kcbmPf.transferirForm('" + x.item.id + "'," + x.p.n + ")", 'bo', 'Transferir para outro cartão (só esta fatura ou daqui em diante)') + ' ' : '';
   const IN = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--white);color:var(--ink);font:inherit;font-size:13px';
@@ -951,7 +951,12 @@
       const rod = (txt, dl, forte) => { if (dl != null) sld += dl; return '<tr class="kpfRodape" style="background:rgba(127,127,127,.10);' + (forte ? 'font-weight:800' : '') + '">' + td('') + td('') + td('') + td('') + td(txt) + td('') + td(dl != null ? '<span style="color:' + corS(dl) + '">' + R$(dl / 100) + '</span>' : '', 1) + td('<span style="color:' + corS(sld) + ';font-weight:700">' + R$(sld / 100) + '</span>', 1) + td('') + td('') + '</tr>'; };
       let mvC = 0; (d.extrato || []).forEach(l => { if (!conj.has(String(l.data || '').slice(0, 7)) || (l.baixa && l.baixa.length)) return; const bk = (d.bancos || []).find(b => b.id === l.bancoId); if (bk && bk.saldoIniData && String(l.data) <= String(bk.saldoIniData)) return; mvC += cents(l.valor); });
       if (mvC) html.push(rod('Movimento de conta corrente do mês (extrato sem conta a pagar/receber ligada)', mvC));
-      html.push(rod('Saldo no fim de ' + rotMes(ultK) + ' (caixa de hoje + o que vence)', null, true));
+      // dívidas de meses anteriores que ainda não foram pagas (se você não trouxe as pendências para a tabela, entram aqui para o saldo fechar com a aba Saldo)
+      const fimU = fimMes(ultK), emTabela = p => trazer && !p.pago; let pend = 0;
+      (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < mini + '-01' && !p.via && !emTabela(p) && (!p.pago || (p.dataPago && p.dataPago > fimU))) pend += cents(p.valor); }));
+      (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < mini + '-01' && !p.via && !emTabela(p) && (!p.pago || (p.dataPago && p.dataPago > fimU))) pend -= cents(p.valor); }));
+      if (pend) html.push(rod('Pendências de meses anteriores ainda em aberto (líquido)', pend));
+      html.push(rod('Saldo no fim de ' + rotMes(ultK) + ' (caixa + o que ainda vence) — igual à aba Saldo', null, true));
     }
     const chip = (k, t) => '<button class="btn ' + (fl === k ? 'bp' : 'bo') + ' bsm" onclick="kcbmPf.movFiltro(\'' + k + '\')">' + t + '</button>';
     return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">' + navMes(mes) + B('📅 ' + (ST.movMeses && ST.movMeses.length > 1 ? ST.movMeses.length + ' meses' : 'Meses / ano'), 'kcbmPf.movMesesAbrir()', (ST.movMeses && ST.movMeses.length > 1 ? 'bp' : 'bo') + ' soDesk') + '<button class="btn ' + (trazer ? 'bp' : 'bo') + ' bsm soDesk" title="Inclui o que venceu antes e ainda não foi pago" onclick="kcbmPf.movAtras()">' + (trazer ? '✓ ' : '') + 'Trazer pendências anteriores</button>' + chip('todos', 'Tudo') + chip('pagar', 'A pagar') + chip('receber', 'A receber') + '<div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">' + B('+ Conta a pagar', "kcbmPf.tituloForm('pagar')", 'bp') + B('+ Conta a receber', "kcbmPf.tituloForm('receber')", 'bp') + '</div></div>'
@@ -1002,45 +1007,41 @@
       + (cards ? carrossel('kpfCarCartoes', cards) : '<div style="color:var(--slate);padding:16px">Nenhum cartão cadastrado. Cadastre para escolher na compra parcelada ou recorrente.</div>') + det;
   }
   // ── Saldo a pagar / a receber (depois dos cartões): faturas que vencem no mês + contas fora do cartão ──
-  // Série de saldos mês a mês (usada pela aba Saldo e pela coluna Saldo da Movimentação — assim as duas batem sempre).
+  // Saldo (31/12/2026): UMA conta só. Saldo no fim do mês = dinheiro nas contas correntes (saldo por caixa) + o que ainda vai receber − o que ainda vai pagar (contas e faturas), tudo até o fim do mês.
+  // "Ainda" = vence até o fim do mês e não foi baixado até o fim do mês. Meses futuros: o caixa é o de hoje e acumula-se o que vence.
   function saldoSerie(d) {
-    const venc0 = []; (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => p.venc && venc0.push(p.venc.slice(0, 7)))); (d.pagar || []).forEach(it => { if (it.forma !== 'cartao') (it.parcelas || []).forEach(p => p.venc && venc0.push(p.venc.slice(0, 7))); }); (d.cartoes || []).forEach(c => faturasDoCartao(d, c.id).forEach(f => f.venc && venc0.push(f.venc.slice(0, 7))));
-    const defIni = d.saldoIni && d.saldoIni.definido && /^\d{4}-\d{2}$/.test(d.saldoIni.mes || '');
-    const mesIni = defIni ? d.saldoIni.mes : (venc0.length ? venc0.reduce((x, y) => x < y ? x : y) : fechMes()), mesMax = somaMes(fechMes() > mesIni ? fechMes() : mesIni, LIMITE_MESES); let m = fechMes(); if (m < mesIni) m = mesIni; if (m > mesMax) m = mesMax; ST.mesSaldo = m;
-    const rec = {}, pag = {}, fat = {}, mk = v => { const x = String(v || '').slice(0, 7); return x < mesIni ? mesIni : x; };
-    (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { const k = mk(p.venc); rec[k] = (rec[k] || 0) + cents(p.valor); }));
-    (d.pagar || []).forEach(it => { if (it.forma === 'cartao') return; (it.parcelas || []).forEach(p => { const k = mk(p.venc); if (p.via) return; pag[k] = (pag[k] || 0) + cents(p.valor); }); });
-    (d.cartoes || []).forEach(c => faturasDoCartao(d, c.id).forEach(f => { const k = mk(f.venc); fat[k] = (fat[k] || 0) + cents(f.total) - f.linhas.filter(x => x.p.via).reduce((a, x) => a + cents(x.p.valor), 0); }));
-    const bancosIni = (d.bancos || []).reduce((a, b) => a + cents(b.saldoIni || 0), 0); // saldo das contas correntes (inicial): positivo abate o negativo, negativo aumenta
-    const ini0 = cents((d.saldoIni || {}).receber || 0) - cents((d.saldoIni || {}).pagar || 0) + bancosIni;
-    // Movimento de conta corrente: só linhas do extrato JÁ classificadas (gasto/entrada, sem relação com conta a pagar/receber já cadastrada). As que deram baixa em conta a pagar/receber ficam de fora (já contam lá) e as que ainda estão pendentes também.
-    const mvE = {}, mvS = {}; (d.extrato || []).forEach(l => { if (!l.classe || (l.baixa && l.baixa.length)) return; const bk = (d.bancos || []).find(b => b.id === l.bancoId); if (bk && bk.saldoIniData && String(l.data) <= String(bk.saldoIniData)) return; const k = mk(l.data), v = cents(l.valor); if (v >= 0) mvE[k] = (mvE[k] || 0) + v; else mvS[k] = (mvS[k] || 0) + v; });
-    const linhas = []; let acum = ini0;
-    for (let k = mesIni; k <= somaMes(m, 12) && k <= mesMax; k = somaMes(k, 1)) {
-      const r = rec[k] || 0, pg = pag[k] || 0, ft = fat[k] || 0, me = mvE[k] || 0, ms = mvS[k] || 0, ant = acum; acum = ant + me + ms + r - pg - ft;
-      linhas.push({ k, ant: ant / 100, me: me / 100, ms: ms / 100, mv: (me + ms) / 100, r: r / 100, pg: pg / 100, ft: ft / 100, fim: acum / 100 });
+    const B = fechMes(), mesMax = somaMes(B, 12), linhas = [];
+    const caixaEm = mes => (d.bancos || []).reduce((a, b) => a + cents(saldoBanco(d, b, mes)), 0);
+    const abertoAte = mes => {
+      const fim = fimMes(mes); let r = 0, pg = 0, ft = 0; const aberta = p => p.venc <= fim && !p.via && !(p.pago && p.dataPago && p.dataPago <= fim);
+      (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (aberta(p)) r += cents(p.valor); }));
+      (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (aberta(p)) { if (it.forma === 'cartao') ft += cents(p.valor); else pg += cents(p.valor); } }));
+      return { r, pg, ft };
+    };
+    const ant0 = caixaEm(somaMes(B, -1)), a0 = abertoAte(somaMes(B, -1));
+    let antFim = ant0 + a0.r - a0.pg - a0.ft;
+    for (let k = B; k <= mesMax; k = somaMes(k, 1)) {
+      const cx = caixaEm(k), a = abertoAte(k), fim = cx + a.r - a.pg - a.ft;
+      linhas.push({ k, ant: antFim / 100, cx: cx / 100, r: a.r / 100, pg: a.pg / 100, ft: a.ft / 100, fim: fim / 100 }); antFim = fim;
     }
-    return { linhas, mesIni, mesMax, m };
+    return { linhas, mesIni: B, mesMax, m: B, ant0: ant0 / 100 };
   }
   function abaSaldo(d) {
-    // Saldo mês a mês, "como se tudo já tivesse acontecido": receitas, contas e faturas já cadastradas entram no mês em que vencem, pagas ou não.
-    // Saldo do fim do mês = saldo anterior + a receber − contas a pagar − faturas. O saldo de um mês é o saldo anterior do seguinte.
-    // o saldo começa no mês dos "Saldos iniciais" (se definido) ou no mês do primeiro lançamento: assim NÃO muda quando você troca o mês lá em cima
-    const SS = saldoSerie(d), { linhas, mesIni, mesMax, m } = SS;
-    const L = linhas.find(x => x.k === m) || { ant: 0, mv: 0, me: 0, ms: 0, r: 0, pg: 0, ft: 0, fim: 0 };
-    const card = (t, v, c, sub, grande) => '<div class="sCard' + (grande ? ' sGrande' : '') + '" style="flex:0 1 ' + (grande ? 215 : 160) + 'px;min-width:140px;border:' + (grande ? '2px solid var(--ink)' : '1px solid var(--border)') + ';border-radius:10px;padding:8px 12px"><div style="font-size:11.5px;color:var(--slate)">' + t + '</div><div style="font-size:' + (grande ? '1.3rem' : '1.05rem') + ';font-weight:800;color:' + c + '">' + R$(v) + '</div>' + (sub ? '<div style="font-size:11px;color:var(--slate);margin-top:2px">' + sub + '</div>' : '') + '</div>';
-    const cabec = '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:1.1rem" title="O mês vem da data lá em cima, no topo do site">' + rotMes(m) + '</b>' + (fechMes() < mesIni ? '<span style="font-size:11.5px;color:var(--slate)">(o mês do topo é anterior ao mês inicial dos saldos)</span>' : '') + '<div style="margin-left:auto">' + B('⚙ Saldos iniciais', 'kcbmPf.saldoIniForm()') + '</div></div>'
-      + '<div style="font-size:12px;color:var(--slate);margin-bottom:12px">Tudo o que já está cadastrado conta no mês em que vence, tenha sido pago ou não. O saldo começa com o saldo das suas contas correntes (se estiverem negativas, o saldo final fica ainda mais negativo; se positivas, abatem o negativo). O "movimento de conta corrente" soma só o que você classificou no extrato como gasto/entrada; o que deu baixa em conta a pagar, a receber ou fatura não entra de novo (já está nos outros quadros). O saldo do fim de um mês é o saldo com que o mês seguinte começa. Mude o mês pelas setas lá em cima.</div>';
+    const SS = saldoSerie(d), { linhas, m } = SS; ST.mesSaldo = m;
+    const L = linhas[0] || { cx: 0, r: 0, pg: 0, ft: 0, fim: 0 };
+    const card = (t, v, c, sub, grande) => '<div class="sCard' + (grande ? ' sGrande' : '') + '" style="flex:0 1 ' + (grande ? 215 : 170) + 'px;min-width:140px;border:' + (grande ? '2px solid var(--ink)' : '1px solid var(--border)') + ';border-radius:10px;padding:8px 12px"><div style="font-size:11.5px;color:var(--slate)">' + t + '</div><div style="font-size:' + (grande ? '1.3rem' : '1.05rem') + ';font-weight:800;color:' + c + '">' + R$(v) + '</div>' + (sub ? '<div style="font-size:11px;color:var(--slate)">' + sub + '</div>' : '') + '</div>';
+    const cabec = '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:1.1rem" title="O mês vem da data lá em cima, no topo do site">' + rotMes(m) + '</b><div style="margin-left:auto">' + B('⚙ Saldos iniciais', 'kcbmPf.saldoIniForm()') + '</div></div>'
+      + '<div style="font-size:12px;color:var(--slate);margin-bottom:12px">Uma conta só: <b>o que você tem nas contas correntes</b> (saldo de todos os bancos, com o extrato lançado) <b>+ o que ainda vai receber − o que ainda vai pagar</b> (contas e faturas de cartão) até o fim do mês. É o saldo que sobra no fim do mês, e o que vence depois entra nos meses seguintes. O saldo negativo da conta corrente já entra aqui como dívida: quando o dinheiro cair, ele abate.</div>';
     const cards = '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">'
-      + card('Saldo do mês anterior', L.ant, L.ant < 0 ? '#dc2626' : 'var(--ink)', 'com que ' + rotMes(m) + ' começa' + (m === mesIni && (d.bancos || []).length ? ' (inclui o saldo inicial das contas correntes: ' + R$(bancosIni / 100) + ')' : ''))
-      + card('(±) Movimento de conta corrente', L.mv, L.mv < 0 ? '#dc2626' : 'var(--teal)', 'entradas ' + R$(L.me) + ' · saídas ' + R$(L.ms) + ' — só o que você classificou no extrato e não é conta a pagar/receber')
-      + card('(+) Contas a receber', L.r, 'var(--teal)', 'receitas que vencem no mês')
-      + card('(−) Contas a pagar', L.pg, '#dc2626', 'fora do cartão')
-      + card('(−) Faturas de cartão', L.ft, '#dc2626', 'faturas que vencem no mês')
-      + card('Saldo no fim do mês', L.fim, L.fim < 0 ? '#dc2626' : '#16a34a', 'passa para o mês seguinte', true) + '</div>';
-    const tab = tabela([{ t: 'Mês' }, { t: 'Saldo anterior', r: 1 }, { t: 'Mov. conta corrente', r: 1 }, { t: 'A receber', r: 1 }, { t: 'Contas a pagar', r: 1 }, { t: 'Faturas', r: 1 }, { t: 'Saldo no fim do mês', r: 1 }],
-      linhas.filter(x => x.k >= m).slice(0, 13).map(x => '<tr' + (x.k === m ? ' style="font-weight:700;background:rgba(127,127,127,.12)"' : '') + '>' + td(rotMes(x.k)) + td(R$(x.ant), 1) + td('<span style="color:' + (x.mv < 0 ? '#dc2626' : 'var(--teal)') + '">' + R$(x.mv) + '</span>', 1) + td('<span style="color:var(--teal)">' + R$(x.r) + '</span>', 1) + td(R$(-x.pg), 1) + td(R$(-x.ft), 1) + td('<b style="color:' + (x.fim < 0 ? '#dc2626' : '#16a34a') + '">' + R$(x.fim) + '</b>', 1) + '</tr>'), 'Sem dados.', true);
-    return cabec + cards + '<div class="soDesk"><div style="font-weight:700;margin:14px 0 6px">Como fica nos próximos meses</div>' + tab + '</div>';
+      + card('Tenho nas contas', L.cx, L.cx < 0 ? '#dc2626' : 'var(--ink)', 'soma dos saldos dos bancos até o fim de ' + rotMes(m))
+      + card('(+) Ainda a receber', L.r, 'var(--teal)', 'vence até o fim do mês e não foi recebido')
+      + card('(−) Ainda a pagar', L.pg, '#dc2626', 'contas fora do cartão, não pagas')
+      + card('(−) Faturas ainda abertas', L.ft, '#dc2626', 'faturas que vencem até o fim do mês')
+      + card('Saldo no fim do mês', L.fim, L.fim < 0 ? '#dc2626' : '#16a34a', 'caixa + a receber − a pagar', true) + '</div>';
+    const cor2 = v => '<span style="color:' + (v < 0 ? '#dc2626' : 'var(--teal)') + '">' + R$(v) + '</span>';
+    const tab = tabela([{ t: 'Mês' }, { t: 'Nas contas', r: 1 }, { t: 'Ainda a receber', r: 1 }, { t: 'Ainda a pagar', r: 1 }, { t: 'Faturas abertas', r: 1 }, { t: 'Saldo no fim do mês', r: 1 }],
+      linhas.slice(0, 13).map(x => '<tr' + (x.k === m ? ' style="font-weight:700;background:rgba(127,127,127,.12)"' : '') + '>' + td(rotMes(x.k)) + td(cor2(x.cx), 1) + td('<span style="color:var(--teal)">' + R$(x.r) + '</span>', 1) + td(R$(-x.pg), 1) + td(R$(-x.ft), 1) + td('<b>' + cor2(x.fim) + '</b>', 1)), '', 1);
+    return cabec + cards + '<div class="soDesk"><div style="font-weight:700;margin:14px 0 4px">Como fica nos próximos meses</div><div style="font-size:11.5px;color:var(--slate);margin-bottom:6px">Os meses de frente usam o dinheiro que há hoje nas contas e vão somando o que vence (receitas, contas e faturas).</div>' + tab + '</div>';
   }
 
   // ── Saldo por caixa: só o que EFETIVAMENTE aconteceu (baixas dadas), mês a mês.
