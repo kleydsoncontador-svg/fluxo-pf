@@ -1498,14 +1498,17 @@
       const nomeC = c ? c.nome : 'Cartão', hist = 'Pagamento fatura ' + nomeC + ' ' + rotMes(fatura);
       const corpo = '<div style="font-size:13px;margin-bottom:8px"><b>' + E(nomeC) + '</b> — fatura de ' + rotMes(fatura) + ' — <b>' + R$(tot / 100) + '</b></div>'
         + campo('Data do pagamento da fatura', inp('kpfBxData', hoje(), 'date'))
-        + campo('Valor pago (real)', inp('kpfBxReal', String((tot / 100).toFixed(2)).replace('.', ','), 'text', 'inputmode="decimal"'), 'Se pagou alguns centavos diferente, digite o valor real. Muda só a Movimentação, o extrato do banco e o Saldo por caixa; as compras do cartão, a DRE e o Acumulado ficam como estão.')
+        + campo('Valor pago (real)', inp('kpfBxReal', String((tot / 100).toFixed(2)).replace('.', ','), 'text', 'inputmode="decimal"'), 'Se pagou um valor diferente do da fatura (juros, encargos, compra que faltou lançar), digite o valor real: a diferença entra como uma linha de "Ajuste de fatura" dentro desta mesma fatura, já paga junto. Dá para desfazer a baixa e o ajuste some.')
         + campo('Fonte pagadora (de onde saiu o dinheiro)', sel('kpfBxBanco', [['', 'Dinheiro / outro (só marcar como paga)']].concat(bancos.map(b => [b.id, 'Banco: ' + b.nome])), padrao), 'Escolhendo um banco, eu lanço a saída no extrato dele com o histórico "' + E(hist) + '". Isso entra no saldo do banco e na conciliação.');
       modal('Dar baixa — fatura do cartão', corpo, mm => {
         const v = val(mm, 'kpfBxData'), bid = val(mm, 'kpfBxBanco'); if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) { root.toast('Informe a data.', 'err'); return false; }
         const dd = dadosAtual(), baixa = []; let soma = 0, n = 0; const ps = [];
         (dd.pagar || []).forEach(it => { if (it.forma !== 'cartao' || it.cartaoId !== cartaoId) return; (it.parcelas || []).forEach(p => { if (p.fatura === fatura && !p.pago) { p.pago = true; p.dataPago = v; p.baixaFatura = true; ps.push(p); baixa.push({ tipo: 'pagar', itemId: it.id, n: p.n }); soma += cents(p.valor); n++; } }); });
         if (!n) { root.toast('Essa fatura não tem nada em aberto.', 'err'); return; }
-        { const real = cents(num(val(mm, 'kpfBxReal')) || soma / 100), dif = real - soma; if (real > 0 && dif && ps.length) { ps[0].difBaixa = dif / 100; soma = real; } }
+        // 31/12/2026: se o valor pago é diferente do da fatura, a diferença vira uma linha de AJUSTE dentro da própria fatura (já paga junto), assim a fatura fica igual ao que saiu do banco.
+        { const real = cents(num(val(mm, 'kpfBxReal')) || soma / 100), dif = real - soma; if (real > 0 && dif && ps.length) {
+          const aj = { id: uid(), data: v, fornecedor: 'Ajuste de fatura (valor pago)', tipo: 'Ajuste', valor: dif / 100, parcelado: false, n: 1, forma: 'cartao', cartaoId, ajuste: true, ajustePagto: true, parcelas: [{ n: 1, fatura, venc: ps[0].venc, valor: dif / 100, pago: true, dataPago: v, baixaFatura: true }] };
+          dd.pagar.push(aj); baixa.push({ tipo: 'pagar', itemId: aj.id, n: 1 }); ps.push(aj.parcelas[0]); soma = real; } }
         const bk = bid && (dd.banco || dd.bancos || []).find(b => b.id === bid);
         if (bk) { ST.ultBancoBaixa = bid; const l = { id: uid(), criado: Date.now(), data: v, banco: bk.nome, bancoId: bk.id, hist, valor: -soma / 100, baixa, classe: null, porBaixa: true }; dd.extrato = dd.extrato || []; dd.extrato.push(l); ps.forEach(p => { p.extratoId = l.id; }); }
         gravarDados(ST.pf, dd); render(); root.toast(bk ? 'Fatura paga e lançada no extrato de ' + bk.nome + '.' : 'Fatura paga em ' + v.slice(8, 10) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4) + '.', 'ok');
@@ -1516,6 +1519,7 @@
       const d0 = dadosAtual(), ids = {}; (d0.pagar || []).forEach(it => { if (it.forma !== 'cartao' || it.cartaoId !== cartaoId) return; (it.parcelas || []).forEach(p => { if (p.fatura === fatura && p.pago && p.baixaFatura && p.extratoId) ids[p.extratoId] = 1; }); });
       Object.keys(ids).forEach(id => { const l0 = (dadosAtual().extrato || []).find(x => x.id === id); if (l0 && l0.porBaixa) K.extratoDesfazer(id, true); });
       const dd = dadosAtual(); let n = 0;
+      dd.pagar = (dd.pagar || []).filter(it => !(it.ajustePagto && it.cartaoId === cartaoId && (it.parcelas || [])[0] && it.parcelas[0].fatura === fatura));   // o ajuste criado na baixa some junto
       (dd.pagar || []).forEach(it => { if (it.forma !== 'cartao' || it.cartaoId !== cartaoId) return; (it.parcelas || []).forEach(p => { if (p.fatura === fatura && p.baixaFatura && (p.pago || Object.keys(ids).length)) { p.pago = false; p.dataPago = null; delete p.baixaFatura; delete p.extratoId; delete p.difBaixa; n++; } }); });
       if (!n) { root.toast('Não há baixa feita por aqui para desfazer (pagamentos vindos do extrato se desfazem no extrato).', 'err'); return; }
       gravarDados(ST.pf, dd); render();
