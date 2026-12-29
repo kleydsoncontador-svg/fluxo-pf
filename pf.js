@@ -34,7 +34,9 @@
   const lerTipos = () => { const v = lerChave('kcbm_pf_tipos', []); return Array.isArray(v) ? v : []; };
   const lerPorQuem = () => { const v = lerChave('kcbm_pf_porquem', []); return Array.isArray(v) ? v : []; };
   const seloPorQuem = it => (it && it.porQuem) ? ' <span title="Por quem eu pago" style="display:inline-block;background:#fde047;color:#422006;font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:99px;margin-left:4px;white-space:nowrap">' + E(it.porQuem) + '</span>' : '';
-  const seloTransf = it => (it && it.transf && it.transf.de) ? ' <span title="Transferido do cartão ' + E(it.transf.de) + (it.transf.em ? ' em ' + br(it.transf.em) : '') + '" style="display:inline-block;background:rgba(127,127,127,.18);color:var(--slate);font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:99px;margin-left:4px;white-space:nowrap">⇄ veio de ' + E(it.transf.de) + '</span>' : '';
+  const seloRepasse = it => (it && it.repasse) ? ' <span title="Repasse entre pessoas" style="display:inline-block;background:rgba(127,127,127,.18);color:var(--slate);font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:99px;margin-left:4px;white-space:nowrap">👥 ' + (it.repasse.lado === 'credito' ? 'quem paga: ' + E(it.repasse.paraNome || '') : 'pago por você, de ' + E(it.repasse.deNome || '')) + '</span>' : '';
+  const seloTransf0 = it => (it && it.transf && it.transf.de) ? ' <span title="Transferido do cartão ' + E(it.transf.de) + (it.transf.em ? ' em ' + br(it.transf.em) : '') + '" style="display:inline-block;background:rgba(127,127,127,.18);color:var(--slate);font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:99px;margin-left:4px;white-space:nowrap">⇄ veio de ' + E(it.transf.de) + '</span>' : '';
+  const seloTransf = it => seloTransf0(it) + seloRepasse(it);
   const datalistPorQuem = id => { const vistos = new Set(), lista = []; lerPorQuem().concat(lerTerceiros()).forEach(t => { const n = String(t.nome || '').trim(), k = norm(n); if (n && !vistos.has(k)) { vistos.add(k); lista.push(n); } }); return '<datalist id="' + id + '">' + lista.sort((a, b) => a.localeCompare(b, 'pt-BR')).map(n => '<option value="' + E(n) + '">').join('') + '</datalist>'; }; // sugere os nomes de "Por quem pago" + os de "A quem pago / de quem recebo"
   function registrarPorQuem(nome) { nome = (nome || '').trim(); if (!nome) return; const l = lerPorQuem(); if (l.some(t => norm(t.nome) === norm(nome))) return; gravarChave('kcbm_pf_porquem', l.concat([{ id: uid(), nome }])); }
   const lerTerceiros = () => { const v = lerChave('kcbm_pf_terceiros', []); return Array.isArray(v) ? v : []; };
@@ -166,6 +168,51 @@
     if (it.manual) return 'Saldo inicial de fatura não muda de cartão.';
     if (it.ajuste) return 'Ajuste de fatura fica na própria fatura.';
     if (it.contratoId) return 'Esta compra faz parte de um parcelamento/financiamento: mude pela aba do contrato.';
+    return '';
+  }
+  // ── Repasse entre pessoas (31/12/2026): "quem paga é outra pessoa" ──
+  // Na pessoa de ORIGEM a cobrança continua (histórico), mas entra um CRÉDITO de mesmo valor (linha negativa na mesma fatura/vencimento): o valor a pagar dela diminui.
+  // Na pessoa de DESTINO nasce uma conta a pagar com o mesmo valor e vencimento (de onde veio: "Maria: Renner").
+  // Os dois lados levam o mesmo código (repasse.id) para poder desfazer. Nada que já foi pago é mexido.
+  function bloqueioRepasse(it, p) {
+    if (!it) return 'Lançamento não encontrado.';
+    if (p && p.pago) return 'Essa parcela já foi paga: o site não mexe no que já foi pago. Desfaça a baixa antes.';
+    if (p && p.repasse) return 'Essa parcela já foi repassada para ' + (p.repasse.paraNome || 'outra pessoa') + '.';
+    if (it.repasse) return 'Este lançamento já é um repasse: para voltar, use ↩ nele.';
+    if (it.taxaAuto) return 'Taxa de uso e anuidade são automáticas.';
+    if (it.manual) return 'Saldo inicial de fatura não se repassa.';
+    if (it.ajuste) return 'Ajuste de fatura fica na própria fatura.';
+    if (it.contratoId) return 'Faz parte de um contrato (parcelamento/financiamento): mude pela aba do contrato.';
+    return '';
+  }
+  // Parcelas afetadas: a escolhida e, se modo = 'frente', as próximas em aberto (qtd = quantas no total; 0/vazio = todas as já previstas).
+  function planoRepasse(d, itemId, n, modo, qtd) {
+    const it = (d.pagar || []).find(x => x.id === itemId), p = it && (it.parcelas || []).find(q => q.n === n); if (!it || !p) return { erro: 'Lançamento não encontrado.' };
+    const bl = bloqueioRepasse(it, p); if (bl) return { erro: bl };
+    let alvo = [p];
+    if (modo === 'frente') { alvo = (it.parcelas || []).filter(q => !q.pago && !q.repasse && String(q.venc) >= String(p.venc)).sort((a, b) => String(a.venc).localeCompare(String(b.venc))); if (Number(qtd) > 0) alvo = alvo.slice(0, Number(qtd)); }
+    if (!alvo.length) return { erro: 'Nada em aberto para repassar.' };
+    return { it, p, alvo, total: alvo.reduce((a, q) => a + cents(q.valor), 0) / 100 };
+  }
+  // Aplica nos dados da origem (dO) e do destino (dD). Quem chama grava os dois.
+  function aplicarRepasse(dO, dD, pl, origem, destino) {
+    const rid = uid(), it = pl.it, k = pl.alvo.length;
+    pl.alvo.forEach(q => { q.repasse = { id: rid, para: destino.id, paraNome: destino.nome }; });
+    const cred = { id: uid(), data: it.data, fornecedor: 'Repasse para ' + destino.nome + ': ' + (it.fornecedor || ''), tipo: it.tipo || '', valor: -pl.total, parcelado: k > 1, n: k, forma: it.forma, cartaoId: it.cartaoId, repasse: { id: rid, lado: 'credito', para: destino.id, paraNome: destino.nome },
+      parcelas: pl.alvo.map((q, i) => { const x = { n: i + 1, venc: q.venc, valor: -q.valor, pago: false, dataPago: null }; if (q.fatura) x.fatura = q.fatura; if (q.mes) x.mes = q.mes; return x; }) };
+    if (it.forma !== 'cartao') cred.cliente = ''; dO.pagar = dO.pagar || []; dO.pagar.push(cred);
+    const deb = { id: uid(), data: hoje(), fornecedor: origem.nome + ': ' + (it.fornecedor || ''), tipo: it.tipo || '', valor: pl.total, parcelado: k > 1, n: k, forma: 'avista', repasse: { id: rid, lado: 'debito', de: origem.id, deNome: origem.nome },
+      parcelas: pl.alvo.map((q, i) => ({ n: i + 1, venc: q.venc, valor: q.valor, pago: false, dataPago: null })) };
+    dD.pagar = dD.pagar || []; dD.pagar.push(deb);
+    return { rid, credId: cred.id, debId: deb.id };
+  }
+  // Desfaz um repasse (pelo código): só se nada do lado do destino foi pago.
+  function desfazerRepasse(dO, dD, rid) {
+    const deb = (dD.pagar || []).find(x => x.repasse && x.repasse.id === rid && x.repasse.lado === 'debito');
+    if (deb && (deb.parcelas || []).some(q => q.pago)) return 'Já há pagamento do lado de ' + (deb.repasse.deNome ? 'quem recebeu a cobrança' : 'destino') + ': desfaça a baixa antes.';
+    const cred = (dO.pagar || []).find(x => x.repasse && x.repasse.id === rid && x.repasse.lado === 'credito'); if (cred && (cred.parcelas || []).some(q => q.pago)) return 'O crédito já foi baixado: desfaça a baixa antes.';
+    dO.pagar = (dO.pagar || []).filter(x => !(x.repasse && x.repasse.id === rid)); dD.pagar = (dD.pagar || []).filter(x => !(x.repasse && x.repasse.id === rid));
+    (dO.pagar || []).forEach(x => (x.parcelas || []).forEach(q => { if (q.repasse && q.repasse.id === rid) delete q.repasse; }));
     return '';
   }
   // Planeja (sem gravar nada) a transferência da parcela n do lançamento itemId para o cartão destId.
@@ -340,7 +387,7 @@
     if (l.classe) return l.valor < 0 ? 'D Despesa — ' + (l.classe.categoria || 'Gastos') + ' · C ' + banco : 'D ' + banco + ' · C Receita — ' + (l.classe.categoria || 'Entradas');
     return '';
   }
-  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio };
+  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, planoRepasse, aplicarRepasse, desfazerRepasse, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio };
 
   // Símbolo de cada bandeira (desenho simples em SVG, sem imagem externa). Bandeira própria/desconhecida: cartão genérico com as iniciais.
   function bandeiraSvg(nome, h) {
@@ -391,7 +438,10 @@
   const MOB_ABAS = ['movimentacao', 'cartoes', 'mercado', 'saldo'];
   const ABAS = [['movimentacao', ICO_MOV, 'Movimentação', 'Movim.'], ['extrato', '🏦', 'Extrato bancário', 'Extrato'], ['cartoes', CARTAO, 'Cartões de crédito', 'Cartões'], ['emprestimos', ICO_EMP, 'Empréstimos', 'Empr.'], ['financiamentos', ICO_FIN, 'Financiamentos', 'Financ.'], ['parcelamentos', ICO_PAR, 'Parcelamentos', 'Parcel.'], ['notas', ICO_NF, 'Documentos', 'Docs'], ['mercado', ICO_MERC, 'Mercado', 'Mercado'], ['saldo', '⚖', 'Saldo', 'Saldo'], ['acumulado', '📈', 'Acumulado', 'Acumul.'], ['dre', '📑', 'DRE', 'DRE']];
   const B = (txt, on, cls, ttl) => '<button class="btn ' + (cls || 'bo') + ' bsm" ' + (ttl ? 'title="' + E(ttl) + '" ' : '') + 'onclick="' + on + '">' + txt + '</button>';
-  const btnTransf = (d, x) => (x && !x.p.pago && (d.cartoes || []).length > 1 && !bloqueioTransf(x.item, x.p)) ? B('⇄', "kcbmPf.transferirForm('" + x.item.id + "'," + x.p.n + ")", 'bo', 'Transferir para outro cartão (só esta fatura ou daqui em diante)') + ' ' : '';
+  const btnTransf0 = (d, x) => (x && !x.p.pago && (d.cartoes || []).length > 1 && !bloqueioTransf(x.item, x.p)) ? B('⇄', "kcbmPf.transferirForm('" + x.item.id + "'," + x.p.n + ")", 'bo', 'Transferir para outro cartão (só esta fatura ou daqui em diante)') + ' ' : '';
+  // 👥 = passar a cobrança para outra pessoa pagar; ↩ = desfazer um repasse já feito (só nas linhas de repasse)
+  const btnRepasse = (d, x) => { if (!x || !x.item) return ''; if (x.item.repasse) return (x.p && x.p.pago) ? '' : B('↩', "kcbmPf.repasseDesfazer('" + x.item.repasse.id + "')", 'bo', 'Desfazer este repasse entre pessoas') + ' '; return (!x.p.pago && !bloqueioRepasse(x.item, x.p) && lerLista().length > 1) ? B('👥', "kcbmPf.repasseForm('" + x.item.id + "'," + x.p.n + ")", 'bo', 'Passar esta cobrança para outra pessoa pagar') + ' ' : ''; };
+  const btnTransf = (d, x) => btnTransf0(d, x) + btnRepasse(d, x);
   const IN = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--white);color:var(--ink);font:inherit;font-size:13px';
   const TH = 'padding:7px 9px;text-align:left;font-size:11.5px;white-space:nowrap;background:var(--ink2);color:#fff';
   const TD = 'padding:6px 9px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top';
@@ -944,7 +994,7 @@
       const { it, p } = r, v = pag ? -p.valor : p.valor; if (p.pago) { if (!p.via) { if (pag) pagoT += p.valor; else recebT += p.valor; } } else if (pag) aPagar += p.valor; else aReceber += p.valor;
       const sit = p.via ? '<span style="color:#a78bfa">quitada por parcelamento</span>' : p.pago ? '<span style="color:var(--teal)">' + (pag ? 'paga' : 'recebida') + ' em ' + br(p.dataPago) + (p.extratoId ? ' · extrato' : '') + '</span>' : (r.atras ? '<span style="color:#dc2626">atrasada</span>' : 'em aberto');
       const acao = p.via ? '' : p.pago ? (p.extratoId ? '' : B('↩ Desfazer', "kcbmPf.parcelaDesfaz('" + r.tipo + "','" + it.id + "'," + p.n + ")")) : B(pag ? '✔ Pagar' : '✔ Receber', "kcbmPf.parcelaBaixa('" + r.tipo + "','" + it.id + "'," + p.n + ")", 'bp');
-      return '<tr data-venc="' + (r.venc || '') + '"' + (p.pago ? ' style="background:' + (pag ? 'rgba(59,130,246,.16)' : 'rgba(34,197,94,.17)') + '"' : '') + '>' + '<td style="' + TD + ';width:26px;text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="kpfMovChk" data-v="' + cents(v) + '" data-ab="' + (p.pago ? 0 : 1) + '" onclick="event.stopPropagation();kcbmPf.movSelCalc()"></td>' + td(br(r.venc)) + td(p.pago && p.dataPago ? br(p.dataPago) : '') + td(badge) + td(E(it[pag ? 'fornecedor' : 'cliente']) + seloPorQuem(it) + (it.rec ? ' ↻' : '') + (it.parcelado ? ' <span style="color:var(--slate);font-size:11.5px">' + p.n + '/' + it.n + '</span>' : '')) + td(E(it.tipo || '')) + td('<span style="color:' + cor(v) + '">' + R$(v) + '</span>', 1) + sdTd(p.via ? 0 : (pag ? -cents(p.valor) : cents(p.valor))) + td(sit) + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + acao + ' ' + B('✏️', "kcbmPf.tituloEditar('" + r.tipo + "','" + it.id + "'" + ',' + p.n + ")", 'bo', 'Editar') + ' ' + B('Parcelas', "kcbmPf.tituloVer('" + r.tipo + "','" + it.id + "')") + (pag ? ' ' + B(ICO_UM, "kcbmPf.porQuemDefinir('" + r.tipo + "','" + it.id + "')") : '') + ' ' + B('🗑', "kcbmPf.tituloExcluir('" + r.tipo + "','" + it.id + "'" + ',' + p.n + ")") + '</td></tr>';
+      return '<tr data-venc="' + (r.venc || '') + '"' + (p.pago ? ' style="background:' + (pag ? 'rgba(59,130,246,.16)' : 'rgba(34,197,94,.17)') + '"' : '') + '>' + '<td style="' + TD + ';width:26px;text-align:center" onclick="event.stopPropagation()"><input type="checkbox" class="kpfMovChk" data-v="' + cents(v) + '" data-ab="' + (p.pago ? 0 : 1) + '" onclick="event.stopPropagation();kcbmPf.movSelCalc()"></td>' + td(br(r.venc)) + td(p.pago && p.dataPago ? br(p.dataPago) : '') + td(badge) + td(E(it[pag ? 'fornecedor' : 'cliente']) + seloPorQuem(it) + (it.rec ? ' ↻' : '') + (it.parcelado ? ' <span style="color:var(--slate);font-size:11.5px">' + p.n + '/' + it.n + '</span>' : '')) + td(E(it.tipo || '')) + td('<span style="color:' + cor(v) + '">' + R$(v) + '</span>', 1) + sdTd(p.via ? 0 : (pag ? -cents(p.valor) : cents(p.valor))) + td(sit) + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + acao + ' ' + btnRepasse(d, { item: it, p }) + B('✏️', "kcbmPf.tituloEditar('" + r.tipo + "','" + it.id + "'" + ',' + p.n + ")", 'bo', 'Editar') + ' ' + B('Parcelas', "kcbmPf.tituloVer('" + r.tipo + "','" + it.id + "')") + (pag ? ' ' + B(ICO_UM, "kcbmPf.porQuemDefinir('" + r.tipo + "','" + it.id + "')") : '') + ' ' + B('🗑', "kcbmPf.tituloExcluir('" + r.tipo + "','" + it.id + "'" + ',' + p.n + ")") + '</td></tr>';
     });
     // Rodapé da evolução do saldo: só com "Tudo" (senão a conta não fecha). Soma o extrato do mês que não tem conta a pagar/receber ligada (classificado ou não: o dinheiro já passou no banco).
     if (fl === 'todos') {
@@ -1454,6 +1504,38 @@
     },
     refazerFaturas(cartaoId) { const dd = dadosAtual(), c = (dd.cartoes || []).find(x => x.id === cartaoId); if (!c) return; const k = refazerFaturasDoCartao(dd, c); if (k) { gravarDados(ST.pf, dd); render(); } root.toast(k ? k + ' parcela(s) em aberto passaram para o vencimento do cartão.' : 'Nada a ajustar: as faturas em aberto já seguem o vencimento do cartão.', 'ok'); },
     // Transferir um lançamento da fatura de um cartão para a de outro: só esta fatura, ou desta em diante (definitivo). Para voltar, repete-se escolhendo o cartão de origem.
+    repasseForm(itemId, n) {
+      const d = dadosAtual(), it = (d.pagar || []).find(x => x.id === itemId), p = it && (it.parcelas || []).find(q => q.n === n); if (!it || !p) return;
+      const bl = bloqueioRepasse(it, p); if (bl) { root.toast(bl, 'err'); return; }
+      const pes = lerLista().find(x => x.id === ST.pf) || { nome: 'Esta pessoa' }, outros = lerLista().filter(x => x.id !== ST.pf);
+      if (!outros.length) { root.toast('Cadastre outra pessoa física para poder repassar.', 'err'); return; }
+      const temProx = (it.parcelas || []).some(q => !q.pago && !q.repasse && String(q.venc) > String(p.venc));
+      const corpo = '<div style="font-size:13px;line-height:1.55;margin-bottom:10px"><b>' + E(it.fornecedor) + '</b> · <b>' + R$(p.valor) + '</b>' + (it.rec ? ' · ↻ ' + recRot(it) : (it.parcelado ? ' · parcela ' + p.n + '/' + it.n : '')) + '<br>Vence em <b>' + br(p.venc) + '</b>' + (it.forma === 'cartao' ? ' (fatura de ' + rotMes(p.fatura) + ')' : '') + '. Hoje quem paga é <b>' + E(pes.nome) + '</b>.</div>'
+        + campo('Quem vai pagar?', sel('kpfRpPessoa', outros.map(x => [x.id, x.nome]), outros[0].id))
+        + campo('Vale para…', sel('kpfRpModo', [['so', 'Só esta cobrança']].concat(temProx ? [['frente', 'Esta e as seguintes em aberto']] : []), 'so'))
+        + '<div id="kpfRpQtdBox" style="display:none">' + campo('Quantas cobranças no total? (vazio = todas as já previstas)', inp('kpfRpQtd', '', 'text', 'inputmode="numeric"')) + '</div>'
+        + '<div id="kpfRpPrev" style="font-size:12.5px;line-height:1.55;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:rgba(127,127,127,.08)"></div>'
+        + '<div style="font-size:11.5px;color:var(--slate);margin-top:8px">' + (it.forma === 'cartao' ? 'A fatura de ' + E(pes.nome) + ' fica menor (entra uma linha de crédito igual ao valor)' : 'Em ' + E(pes.nome) + ' entra uma linha de crédito igual ao valor') + ', e na pessoa escolhida nasce uma conta a pagar com o mesmo valor e vencimento. O que já foi pago nunca muda. Para voltar, use o botão ↩ na linha do repasse.</div>';
+      const m = modal('Quem paga é outra pessoa', corpo, mm => {
+        const destId = val(mm, 'kpfRpPessoa'), dest = lerLista().find(x => x.id === destId); if (!dest) return false;
+        const dO = dadosAtual(), pl = planoRepasse(dO, itemId, n, val(mm, 'kpfRpModo') || 'so', val(mm, 'kpfRpQtd'));
+        if (pl.erro) { root.toast(pl.erro, 'err'); return false; }
+        if (pl.alvo.length > 1 && !confirm('Repassar ' + pl.alvo.length + ' cobranças de "' + (it.fornecedor || '') + '" (' + R$(pl.total) + ') para ' + dest.nome + '?\n\nO que já foi pago não muda. Dá para desfazer depois.')) return false;
+        const dD = lerDados(destId); aplicarRepasse(dO, dD, pl, pes.id ? { id: ST.pf, nome: pes.nome } : { id: ST.pf, nome: pes.nome }, dest);
+        gravarDados(ST.pf, dO); gravarDados(destId, dD); render(); root.toast('Repassado para ' + dest.nome + ': ' + R$(pl.total) + (pl.alvo.length > 1 ? ' em ' + pl.alvo.length + ' cobranças' : '') + '.', 'ok');
+      }, 'Repassar', 520);
+      const prev = m.querySelector('#kpfRpPrev'), box = m.querySelector('#kpfRpQtdBox');
+      const atual = () => { const modo = val(m, 'kpfRpModo') || 'so'; box.style.display = modo === 'frente' ? '' : 'none'; const pl = planoRepasse(d, itemId, n, modo, val(m, 'kpfRpQtd')), dn = (lerLista().find(x => x.id === val(m, 'kpfRpPessoa')) || {}).nome || ''; prev.innerHTML = pl.erro ? '<span style="color:#b45309">' + E(pl.erro) + '</span>' : 'Vão para <b>' + E(dn) + '</b>: <b>' + pl.alvo.length + '</b> cobrança(s), total <b>' + R$(pl.total) + '</b> (de ' + br(pl.alvo[0].venc) + (pl.alvo.length > 1 ? ' até ' + br(pl.alvo[pl.alvo.length - 1].venc) : '') + ').'; };
+      ['kpfRpPessoa', 'kpfRpModo', 'kpfRpQtd'].forEach(id => { const e = m.querySelector('#' + id); if (e) { e.addEventListener('change', atual); e.addEventListener('input', atual); } }); atual();
+    },
+    repasseDesfazer(rid) {
+      const d = dadosAtual(), it = (d.pagar || []).find(x => x.repasse && x.repasse.id === rid); if (!it) { root.toast('Repasse não encontrado.', 'err'); return; }
+      const cred = it.repasse.lado === 'credito', outroId = cred ? it.repasse.para : it.repasse.de; if (!outroId) { root.toast('Não achei a outra pessoa deste repasse.', 'err'); return; }
+      if (!confirm('Desfazer este repasse? A cobrança volta a ser só de quem a tinha, e a conta a pagar criada na outra pessoa é apagada (se ainda não foi paga).')) return;
+      const o = lerDados(outroId), dO = cred ? d : o, dD = cred ? o : d, er = desfazerRepasse(dO, dD, rid);
+      if (er) { root.toast(er, 'err'); return; }
+      gravarDados(ST.pf, d); gravarDados(outroId, o); render(); root.toast('Repasse desfeito.', 'ok');
+    },
     transferirForm(itemId, n) {
       const d = dadosAtual(), it = (d.pagar || []).find(x => x.id === itemId), p = it && (it.parcelas || []).find(q => q.n === n); if (!it || !p) return;
       const bl = bloqueioTransf(it, p); if (bl) { root.toast(bl, 'err'); return; }
