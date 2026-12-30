@@ -982,7 +982,9 @@
     const html = rows.filter(r => fl === 'todos' || r.tipo === fl).map(r => {
       const pag = r.tipo === 'pagar', badge = '<span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;border:1px solid ' + (pag ? '#dc2626' : 'var(--teal)') + ';color:' + (pag ? '#dc2626' : 'var(--teal)') + '">' + (pag ? 'A pagar' : 'A receber') + '</span>';
       if (r.fat) {
-        const { c, f } = r.fat, key = c.id + '|' + f.fatura, aberta = !!ST.movAberto[key], quit = f.aberto <= 0.004;
+        const c = r.fat.c; let f = r.fat.f; // compras já quitadas ANTES do saldo do banco (jaPagoAntes) não entram na tela: o dinheiro já saiu do saldo
+        { const lh = f.linhas.filter(x => !x.p.jaPagoAntes); if (!lh.length) return ''; if (lh.length !== f.linhas.length) { const tot = lh.reduce((a, x) => a + cents(x.p.valor), 0), pg = lh.filter(x => x.p.pago).reduce((a, x) => a + cents(x.p.valor), 0); f = Object.assign({}, f, { linhas: lh, total: tot / 100, pago: pg / 100, aberto: (tot - pg) / 100, difBaixa: 0 }); } }
+        const key = c.id + '|' + f.fatura, aberta = !!ST.movAberto[key], quit = f.aberto <= 0.004;
         const viaP = !!f.linhas.length && f.linhas.every(x => x.p.via);
         const fReal = Math.round((f.total + (quit ? (f.difBaixa || 0) : 0)) * 100) / 100; // 30/11/2026: valor real pago na baixa (diferença de centavos)
         if (quit) { if (!viaP) pagoT += fReal; } else aPagar += f.aberto;
@@ -993,6 +995,7 @@
         if (aberta) h += '<tr><td colspan="10" style="padding:0;background:rgba(127,127,127,.07)"><div style="padding:6px 12px 10px 38px"><table style="width:100%;border-collapse:collapse">' + f.linhas.map(x => '<tr>' + td(br(x.item.data)) + td(E(x.item.fornecedor) + seloPorQuem(x.item) + seloTransf(x.item)) + td(x.item.rec ? '↻ ' + recRot(x.item) : (x.item.parcelado ? x.p.n + '/' + x.item.n : 'à vista')) + td(E(x.item.tipo || '')) + td(R$(-x.p.valor), 1) + '<td style="' + TD + ';text-align:right;white-space:nowrap">' + btnTransf(d, x) + B('✏️', "kcbmPf.tituloEditar('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Editar esta compra') + ' ' + B('🗑', "kcbmPf.tituloExcluir('pagar','" + x.item.id + "'" + ',' + x.p.n + ")", 'bo', 'Excluir esta compra') + '</td></tr>').join('') + '</table></div></td></tr>';
         return h;
       }
+      if (r.p && r.p.jaPagoAntes && r.p.pago) return '';
       const { it, p } = r, v = pag ? -p.valor : p.valor; if (p.pago) { if (!p.via) { if (pag) pagoT += p.valor; else recebT += p.valor; } } else if (pag) aPagar += p.valor; else aReceber += p.valor;
       const sit = p.via ? '<span style="color:#a78bfa">quitada por parcelamento</span>' : p.pago ? '<span style="color:var(--teal)">' + (pag ? 'paga' : 'recebida') + ' em ' + br(p.dataPago) + (p.extratoId ? ' · extrato' : '') + '</span>' : (r.atras ? '<span style="color:#dc2626">atrasada</span>' : 'em aberto');
       const acao = p.via ? '' : p.pago ? (p.extratoId ? '' : B('↩ Desfazer', "kcbmPf.parcelaDesfaz('" + r.tipo + "','" + it.id + "'," + p.n + ")")) : B(pag ? '✔ Pagar' : '✔ Receber', "kcbmPf.parcelaBaixa('" + r.tipo + "','" + it.id + "'," + p.n + ")", 'bp');
