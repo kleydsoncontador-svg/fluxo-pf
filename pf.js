@@ -1191,7 +1191,7 @@
     const antigo = lerChave('kcbm_pf_sim_' + sid, null); if (antigo) gravarChave('kcbm_pf_bkp_sim_' + sid, antigo);
     const novo = clonar(lerDados(s.pfId)); const falhas = [];
     (s.ops || []).filter(o => !o.aprovada).forEach(o => { const r = aplicarParcelarFatura(novo, Object.assign({}, o, { totalFatura: null })); if (r.erro) falhas.push(r.erro); });
-    gravarChave('kcbm_pf_sim_' + sid, novo); if (falhas.length) root.toast('Atenção: ' + falhas[0], 'err');
+    ST.simSig = ST.simSig || {}; ST.simSig[sid] = JSON.stringify(lerDados(s.pfId)); gravarChave('kcbm_pf_sim_' + sid, novo); if (falhas.length) root.toast('Atenção: ' + falhas[0], 'err');
   }
   // ───────────── PDF DA PESSOA (relatório bonito: resumo, movimentação, contas e cartões, saldo 12 meses) ─────────────
   function relatorioPessoaHTML(d, pessoa, mes, op) {
@@ -2121,7 +2121,9 @@
     }
   };
   root.kcbmPf = K;
-  function render() { if (!el()) return; if (ST.pf) telaPessoa(); else if (ST.tela === 'tipos') telaTipos(); else if (ST.tela === 'terceiros') telaTerceiros(); else if (ST.tela === 'porquem') telaPorQuem(); else telaLista(); rotularTabelas(); aplicarFiltros(); restaurarCarrosseis(); }
+  // Simulação sempre acompanha o real: se o real mudou (ex.: você lançou algo lá), a cópia é refeita antes de desenhar a tela.
+  function sincronizarSim() { try { if (!ehSim(ST.pf)) return; const sid = String(ST.pf).slice(4), s = lerSims().find(x => x.id === sid); if (!s) return; const sig = JSON.stringify(lerDados(s.pfId)); ST.simSig = ST.simSig || {}; if (ST.simSig[sid] === sig) return; ST.simSig[sid] = sig; refazSim(sid); } catch (e) { console.warn('sync sim', e); } }
+  function render() { if (!el()) return; sincronizarSim(); if (ST.pf) telaPessoa(); else if (ST.tela === 'tipos') telaTipos(); else if (ST.tela === 'terceiros') telaTerceiros(); else if (ST.tela === 'porquem') telaPorQuem(); else telaLista(); rotularTabelas(); aplicarFiltros(); restaurarCarrosseis(); }
 
   // ───────────── início no Fluxo PF (app próprio) ─────────────
   root.pfRender = render;
