@@ -1190,7 +1190,7 @@
     const s = lerSims().find(x => x.id === sid); if (!s) return;
     const antigo = lerChave('kcbm_pf_sim_' + sid, null); if (antigo) gravarChave('kcbm_pf_bkp_sim_' + sid, antigo);
     const novo = clonar(lerDados(s.pfId)); const falhas = [];
-    (s.ops || []).filter(o => !o.aprovada).forEach(o => { const r = aplicarOp(novo, Object.assign({}, o, { totalFatura: null })); if (r.erro) falhas.push(r.erro); });
+    (s.ops || []).filter(o => !o.aprovada && o.ativa !== false).forEach(o => { const r = aplicarOp(novo, Object.assign({}, o, { totalFatura: null })); if (r.erro) falhas.push(r.erro); });
     ST.simSig = ST.simSig || {}; ST.simSig[sid] = JSON.stringify(lerDados(s.pfId)); gravarChave('kcbm_pf_sim_' + sid, novo); if (falhas.length) root.toast('Atenção: ' + falhas[0], 'err');
   }
   // ───────────── PDF DA PESSOA (relatório bonito: resumo, movimentação, contas e cartões, saldo 12 meses) ─────────────
@@ -1268,14 +1268,15 @@
     const cor = v => '<span style="color:' + (v < 0 ? '#dc2626' : '#16a34a') + '">' + R$(v) + '</span>';
     const dif = v => '<b style="color:' + (v < 0 ? '#dc2626' : (v > 0 ? '#16a34a' : 'var(--slate)')) + '">' + (v > 0 ? '+' : '') + R$(v) + '</b>';
     let minR = Infinity, minS = Infinity; const lin = A.slice(0, 13).map((x, i) => { const y = Bz[i] || x, df = Math.round((y.fim - x.fim) * 100) / 100; minR = Math.min(minR, x.fim); minS = Math.min(minS, y.fim); return '<tr>' + td(rotMes(x.k)) + td(cor(x.fim), 1) + td(cor(y.fim), 1) + td(dif(df), 1) + '</tr>'; });
-    const ops = (s.ops || []).map(o => '<li>' + E(textoOp(o, real)) + (o.aprovada ? ' <i>(já aprovada no real)</i>' : '') + '</li>').join('');
+    const ops = (s.ops || []).map(o => '<li' + (o.ativa === false ? ' style="opacity:.55;text-decoration:line-through"' : '') + '>' + E(textoOp(o, real)) + (o.ativa === false ? ' <i>(desmarcada)</i>' : '') + (o.aprovada ? ' <i>(já aprovada no real)</i>' : '') + '</li>').join('');
     let custo = '';
-    (s.ops || []).forEach(o => { if (o.tipo === 'emprestimo') { const tt = o.n * o.parcela, ex = Math.round((tt - o.valor) * 100) / 100; custo += '<div style="margin:3px 0">Custo do empréstimo: recebe <b>' + R$(o.valor) + '</b> e paga <b>' + R$(tt) + '</b> → <b style="color:#dc2626">' + R$(ex) + ' de juros e IOF</b> (' + (o.valor ? (ex / o.valor * 100).toFixed(1).replace('.', ',') : '0') + '% do valor).</div>'; return; } const total = o.entrada + o.n * o.parcela, ex = Math.round((total - o.totalFatura) * 100) / 100; custo += '<div style="margin:3px 0">Custo do parcelamento: paga <b>' + R$(total) + '</b> no lugar de <b>' + R$(o.totalFatura) + '</b> → <b style="color:#dc2626">' + R$(ex) + ' a mais</b> (' + (o.totalFatura ? (ex / o.totalFatura * 100).toFixed(1).replace('.', ',') : '0') + '%).</div>'; });
+    (s.ops || []).forEach(o => { if (o.ativa === false) return; if (o.tipo === 'emprestimo') { const tt = o.n * o.parcela, ex = Math.round((tt - o.valor) * 100) / 100; custo += '<div style="margin:3px 0">Custo do empréstimo: recebe <b>' + R$(o.valor) + '</b> e paga <b>' + R$(tt) + '</b> → <b style="color:#dc2626">' + R$(ex) + ' de juros e IOF</b> (' + (o.valor ? (ex / o.valor * 100).toFixed(1).replace('.', ',') : '0') + '% do valor).</div>'; return; } const total = o.entrada + o.n * o.parcela, ex = Math.round((total - o.totalFatura) * 100) / 100; custo += '<div style="margin:3px 0">Custo do parcelamento: paga <b>' + R$(total) + '</b> no lugar de <b>' + R$(o.totalFatura) + '</b> → <b style="color:#dc2626">' + R$(ex) + ' a mais</b> (' + (o.totalFatura ? (ex / o.totalFatura * 100).toFixed(1).replace('.', ',') : '0') + '%).</div>'; });
     const fimA = A[Math.min(12, A.length - 1)].fim, fimB = (Bz[Math.min(12, Bz.length - 1)] || {}).fim;
     return '<div style="font-size:12.5px;margin-bottom:8px"><b>O que esta simulação muda:</b><ul style="margin:4px 0 6px 18px">' + (ops || '<li>Ainda nada.</li>') + '</ul>' + custo + '<div style="margin-top:4px">Menor saldo no período: real <b>' + R$(minR) + '</b> · simulação <b>' + R$(minS) + '</b>. No fim de 12 meses: real <b>' + R$(fimA) + '</b> · simulação <b>' + R$(fimB) + '</b>.</div></div>'
       + tabela([{ t: 'Mês' }, { t: 'Saldo no fim do mês — REAL', r: 1 }, { t: 'Saldo no fim do mês — SIMULAÇÃO', r: 1 }, { t: 'Diferença', r: 1 }], lin, '', 1);
   }
-  const bannerSim = () => { if (!ehSim(ST.pf)) return ''; const s = simDeId(ST.pf); if (!s) return ''; return '<div style="border:2px dashed #f59e0b;background:rgba(245,158,11,.12);border-radius:10px;padding:9px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:12.5px"><b>🧪 SIMULAÇÃO</b> — cópia dos dados reais. <b>Nada aqui muda o real</b> até você aprovar.</div>' + B('➕ Parcelar fatura', 'kcbmPf.simParcelarForm()', 'bp') + B('➕ Empréstimo', 'kcbmPf.simEmprestimoForm()', 'bo') + B('📊 Comparar com o real', "kcbmPf.simComparar('" + s.id + "')") + B('PDF', "kcbmPf.simPdf('" + s.id + "')", 'bo', 'PDF da simulação: o que ela muda e o saldo mês a mês, real × simulação') + B('✅ Aprovar no real', 'kcbmPf.simAprovar()', 'bo') + B('🗑 Descartar', "kcbmPf.simDescartar('" + s.id + "')", 'bo') + '</div>'; };
+  const opsMarcar = (s, d) => (s.ops || []).length ? '<div style="flex-basis:100%;font-size:12px"><b>Mudanças desta simulação</b> (desmarque para tirar do cálculo; marque de novo para voltar):' + (s.ops || []).map(o => '<label style="display:flex;gap:7px;align-items:flex-start;margin:3px 0"><input type="checkbox" ' + (o.ativa === false ? '' : 'checked ') + (o.aprovada ? 'disabled ' : '') + 'onchange="kcbmPf.simOpToggle(\'' + o.id + '\',this.checked)" style="margin-top:2px"><span' + (o.ativa === false ? ' style="opacity:.55;text-decoration:line-through"' : '') + '>' + E(textoOp(o, d)) + (o.aprovada ? ' <i>(já aprovada no real)</i>' : '') + '</span></label>').join('') + '</div>' : '';
+  const bannerSim = () => { if (!ehSim(ST.pf)) return ''; const s = simDeId(ST.pf); if (!s) return ''; return '<div style="border:2px dashed #f59e0b;background:rgba(245,158,11,.12);border-radius:10px;padding:9px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:12.5px"><b>🧪 SIMULAÇÃO</b> — cópia dos dados reais. <b>Nada aqui muda o real</b> até você aprovar.</div>' + B('➕ Parcelar fatura', 'kcbmPf.simParcelarForm()', 'bp') + B('➕ Empréstimo', 'kcbmPf.simEmprestimoForm()', 'bo') + B('📊 Comparar com o real', "kcbmPf.simComparar('" + s.id + "')") + B('PDF', "kcbmPf.simPdf('" + s.id + "')", 'bo', 'PDF da simulação: o que ela muda e o saldo mês a mês, real × simulação') + B('✅ Aprovar no real', 'kcbmPf.simAprovar()', 'bo') + B('🗑 Descartar', "kcbmPf.simDescartar('" + s.id + "')", 'bo') + opsMarcar(s, dadosAtual()) + '</div>'; };
   const fechaModal = () => { const m = document.getElementById('kpfModal'); if (m) m.remove(); };
 
   const K = {
@@ -1328,6 +1329,7 @@
       const w = window.open('', '_blank'); if (!w) { root.toast('O navegador bloqueou a janela. Permita pop-ups para este site.', 'err'); return; }
       w.document.open(); w.document.write(doc.replace('</body>', '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body>')); w.document.close();
     },
+    simOpToggle(opId, on) { const s = simDeId(ST.pf); if (!s) return; gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).map(o => o.id === opId ? Object.assign({}, o, { ativa: !!on }) : o) }) : x)); refazSim(s.id); render(); },
     simDescartar(sid) { const s = lerSims().find(x => x.id === sid); if (!s) return; if (!confirm('Descartar a simulação "' + s.nome + '"? O real não muda.')) return; gravarSims(lerSims().map(x => x.id === sid ? Object.assign({}, x, { descartada: true }) : x)); fechaModal(); if (ST.pf === 'sim_' + sid) ST.pf = null; render(); },
     simEmprestimoForm() {
       if (!ehSim(ST.pf)) return; const h = hoje();
@@ -1353,14 +1355,14 @@
       ['kpfSpFat', 'kpfSpEnt', 'kpfSpN', 'kpfSpPar'].forEach(i => { const x = m.querySelector('#' + i); if (x) { x.oninput = prev; x.onchange = prev; } });
     },
     simAprovar() {
-      const s = simDeId(ST.pf); if (!s) return; const ops = (s.ops || []).filter(o => !o.aprovada);
+      const s = simDeId(ST.pf); if (!s) return; const ops = (s.ops || []).filter(o => !o.aprovada && o.ativa !== false);
       if (!ops.length) { root.toast('Esta simulação não tem mudanças novas para aprovar.', 'err'); return; }
       const real = lerDados(s.pfId);
       modal('✅ Aprovar no real', '<div style="font-size:13px;margin-bottom:8px">Isto vai <b>mudar os dados reais</b> de <b>' + E((lerLista().find(x => x.id === s.pfId) || {}).nome || '') + '</b>:</div><ul style="margin:0 0 8px 18px;font-size:12.5px">' + ops.map(o => '<li>' + E(textoOp(o, real)) + '</li>').join('') + '</ul><div style="font-size:12px;color:var(--slate)">Antes de aplicar, o app guarda uma cópia de segurança dos dados reais. Se a fatura já mudou desde a simulação, nada é aplicado.</div>', mm => {
         const teste = clonar(real); for (const o of ops) { const r = aplicarOp(teste, o); if (r.erro) { root.toast('Não apliquei: ' + r.erro, 'err'); return false; } }
         gravarChave('kcbm_pf_bkp_aprov_' + s.pfId + '_' + Date.now(), clonar(real));
         gravarDados(s.pfId, teste);
-        gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).map(o => Object.assign({}, o, { aprovada: true, aprovadaEm: Date.now() })) }) : x));
+        gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).map(o => (o.ativa === false || o.aprovada) ? o : Object.assign({}, o, { aprovada: true, aprovadaEm: Date.now() })) }) : x));
         ST.pf = s.pfId; ST.aba = 'movimentacao'; render(); root.toast('Aprovado: a mudança agora vale no real.', 'ok');
       }, 'Aprovar e aplicar no real', 600);
     },
