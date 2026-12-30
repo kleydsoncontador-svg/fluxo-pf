@@ -530,7 +530,7 @@
       const d = lerDados(p.id), m = fechMes() < mesInicio(d) ? mesInicio(d) : fechMes();
       const sp = saldoMes(d, 'pagar', m), sr = saldoMes(d, 'receber', m), SSp = saldoSerie(d), LSp = SSp.linhas.find(x => x.k === SSp.m) || { fim: 0 }, dif = LSp.fim; // Saldo total = "Saldo no fim do mês" da aba Saldo (o mesmo número)
       return '<tr style="cursor:pointer" onclick="kcbmPf.abrir(\'' + p.id + '\')"><td style="' + TD + ';font-weight:600">' + E(p.nome) + '</td>' + td(E(fmtCpf(p.cpf)) || '—') + td(R$(sp.final), 1) + td(R$(sr.final), 1) + td('<b style="color:' + (dif < 0 ? '#dc2626' : '#16a34a') + '">' + R$(dif) + '</b>', 1)
-        + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + B('Abrir', "kcbmPf.abrir('" + p.id + "')", 'bp') + ' ' + B('🧪 Simulação', "kcbmPf.simulacoes('" + p.id + "')", 'bo', 'Abrir uma simulação: cópia dos dados reais para testar parcelamentos sem mexer no real') + ' ' + B('✏️', "kcbmPf.editarPessoa('" + p.id + "')", 'bo', 'Editar nome/CPF') + ' ' + B('🗑', "kcbmPf.excluirPessoa('" + p.id + "')", 'bo', 'Excluir esta pessoa e todos os dados dela (pede confirmação)') + '</td></tr>';
+        + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + B('Abrir', "kcbmPf.abrir('" + p.id + "')", 'bp') + ' ' + B('PDF', "kcbmPf.pdfPessoa('" + p.id + "')", 'bo', 'PDF desta pessoa (dados reais), do mês do topo') + ' ' + B('🧪 Simulação', "kcbmPf.simulacoes('" + p.id + "')", 'bo', 'Abrir uma simulação: cópia dos dados reais para testar parcelamentos sem mexer no real') + ' ' + B('✏️', "kcbmPf.editarPessoa('" + p.id + "')", 'bo', 'Editar nome/CPF') + ' ' + B('🗑', "kcbmPf.excluirPessoa('" + p.id + "')", 'bo', 'Excluir esta pessoa e todos os dados dela (pede confirmação)') + '</td></tr>';
     });
     el().innerHTML = '<div style="padding:18px 22px 40px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div style="font-size:1.3rem;font-weight:700">Pessoa Física</div>'
       + '<div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">' + B('🏷 Tipos de gasto / receita', "kcbmPf.tela('tipos')") + B(ICO_DOIS + ' A quem pago / de quem recebo', "kcbmPf.tela('terceiros')") + B(ICO_UM + ' Por quem pago', "kcbmPf.tela('porquem')") + B('⬇ Exportar dados', 'kcbmPf.exportar()', 'bo', 'Baixa um arquivo com tudo deste módulo (para levar ao Fluxo PF ou guardar como backup)') + B('+ Nova pessoa física', 'kcbmPf.novaPessoa()', 'bp') + '</div></div>'
@@ -1185,6 +1185,14 @@
     d.pagar.push({ id: uid(), data: f.venc, fornecedor: ('PARCELAMENTO DA FATURA ' + c.nome).toUpperCase(), tipo: 'Parcelamentos de Faturas de Cartões de Créditos', valor: total, parcelado: true, n: pag.length, forma: 'avista', cartaoId: null, venc1: f.venc, parcId: o.id, parcelas: pag });
     return { ok: true, total, juros: Math.round((cents(total) - cents(f.aberto))) / 100, fatura: f.aberto, venc: f.venc, cartao: c.nome };
   }
+  // A simulação sempre parte dos dados REAIS de agora: copia o real e reaplica as operações da simulação (as já aprovadas já estão no real).
+  function refazSim(sid) {
+    const s = lerSims().find(x => x.id === sid); if (!s) return;
+    const antigo = lerChave('kcbm_pf_sim_' + sid, null); if (antigo) gravarChave('kcbm_pf_bkp_sim_' + sid, antigo);
+    const novo = clonar(lerDados(s.pfId)); const falhas = [];
+    (s.ops || []).filter(o => !o.aprovada).forEach(o => { const r = aplicarParcelarFatura(novo, Object.assign({}, o, { totalFatura: null })); if (r.erro) falhas.push(r.erro); });
+    gravarChave('kcbm_pf_sim_' + sid, novo); if (falhas.length) root.toast('Atenção: ' + falhas[0], 'err');
+  }
   const textoOp = (o, d) => { const c = ((d && d.cartoes) || []).find(x => x.id === o.cartaoId); return 'Parcelar a fatura do ' + (c ? c.nome : 'cartão') + ' (' + R$(o.totalFatura) + '): entrada de ' + R$(o.entrada) + ' + ' + o.n + ' parcela(s) de ' + R$(o.parcela) + ' — total ' + R$(o.entrada + o.n * o.parcela); };
   function faturasAbertasSim(d) { const out = []; (d.cartoes || []).forEach(c => faturasDoCartao(d, c.id).forEach(f => { if (f.aberto > 0 && !(f.pago > 0)) out.push({ cartao: c, ...f }); })); return out.sort((a, b) => a.venc.localeCompare(b.venc)); }
   function tabelaComparaSim(s) {
@@ -1199,7 +1207,7 @@
     return '<div style="font-size:12.5px;margin-bottom:8px"><b>O que esta simulação muda:</b><ul style="margin:4px 0 6px 18px">' + (ops || '<li>Ainda nada.</li>') + '</ul>' + custo + '<div style="margin-top:4px">Menor saldo no período: real <b>' + R$(minR) + '</b> · simulação <b>' + R$(minS) + '</b>. No fim de 12 meses: real <b>' + R$(fimA) + '</b> · simulação <b>' + R$(fimB) + '</b>.</div></div>'
       + tabela([{ t: 'Mês' }, { t: 'Saldo no fim do mês — REAL', r: 1 }, { t: 'Saldo no fim do mês — SIMULAÇÃO', r: 1 }, { t: 'Diferença', r: 1 }], lin, '', 1);
   }
-  const bannerSim = () => { if (!ehSim(ST.pf)) return ''; const s = simDeId(ST.pf); if (!s) return ''; return '<div style="border:2px dashed #f59e0b;background:rgba(245,158,11,.12);border-radius:10px;padding:9px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:12.5px"><b>🧪 SIMULAÇÃO</b> — cópia dos dados reais. <b>Nada aqui muda o real</b> até você aprovar.</div>' + B('➕ Parcelar fatura', 'kcbmPf.simParcelarForm()', 'bp') + B('📊 Comparar com o real', "kcbmPf.simComparar('" + s.id + "')") + B('✅ Aprovar no real', 'kcbmPf.simAprovar()', 'bo') + B('🗑 Descartar', "kcbmPf.simDescartar('" + s.id + "')", 'bo') + '</div>'; };
+  const bannerSim = () => { if (!ehSim(ST.pf)) return ''; const s = simDeId(ST.pf); if (!s) return ''; return '<div style="border:2px dashed #f59e0b;background:rgba(245,158,11,.12);border-radius:10px;padding:9px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:12.5px"><b>🧪 SIMULAÇÃO</b> — cópia dos dados reais. <b>Nada aqui muda o real</b> até você aprovar.</div>' + B('➕ Parcelar fatura', 'kcbmPf.simParcelarForm()', 'bp') + B('📊 Comparar com o real', "kcbmPf.simComparar('" + s.id + "')") + B('PDF', "kcbmPf.simPdf('" + s.id + "')", 'bo', 'PDF da simulação: o que ela muda e o saldo mês a mês, real × simulação') + B('✅ Aprovar no real', 'kcbmPf.simAprovar()', 'bo') + B('🗑 Descartar', "kcbmPf.simDescartar('" + s.id + "')", 'bo') + '</div>'; };
   const fechaModal = () => { const m = document.getElementById('kpfModal'); if (m) m.remove(); };
 
   const K = {
@@ -1231,8 +1239,15 @@
         K.simAbrir(sid);
       }, 'Criar e abrir', 620);
     },
-    simAbrir(sid) { fechaModal(); ST.pf = 'sim_' + sid; ST.tela = 'lista'; ST.aba = 'cartoes'; ST.mesSaldo = null; ST.cartaoSel = null; ST.mesFatura = null; render(); },
-    simComparar(sid) { const s = lerSims().find(x => x.id === sid); if (!s) return; modal('📊 Real × Simulação — ' + E(s.nome), tabelaComparaSim(s), null, '', 760); },
+    simAbrir(sid) { refazSim(sid); fechaModal(); ST.pf = 'sim_' + sid; ST.tela = 'lista'; ST.aba = 'cartoes'; ST.mesSaldo = null; ST.cartaoSel = null; ST.mesFatura = null; render(); },
+    simComparar(sid) { const s = lerSims().find(x => x.id === sid); if (!s) return; if (ST.pf !== 'sim_' + sid) refazSim(sid); modal('📊 Real × Simulação — ' + E(s.nome), tabelaComparaSim(s), null, '', 760); },
+    pdfPessoa(id) { K.abrir(id); ST.aba = 'movimentacao'; render(); setTimeout(() => { const b = document.getElementById('btnPdf'); if (b) b.click(); }, 400); },
+    simPdf(sid) {
+      const s = lerSims().find(x => x.id === sid); if (!s) return; const real = lerDados(s.pfId), nomeP = (lerLista().find(x => x.id === s.pfId) || {}).nome || '';
+      const doc = '<!doctype html><html><head><meta charset="utf-8"><title>Simulação — ' + E(s.nome) + '</title><style>body{font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#111}h1{font-size:16px;margin:0 0 4px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:4px 6px;text-align:left}th{background:#e5e5e5}.s{font-size:10px;color:#555;margin-bottom:8px}</style></head><body><h1>Fluxo PF — Simulação: ' + E(s.nome) + '</h1><div class="s">' + E(nomeP) + ' · gerado em ' + new Date().toLocaleString('pt-BR') + ' · simulação, nada disto é real até ser aprovado</div>' + tabelaComparaSim(s).replace(/style="[^"]*"/g, '').replace(/<(button|input)[^>]*>/g, '') + '</body></html>';
+      const w = window.open('', '_blank'); if (!w) { root.toast('O navegador bloqueou a janela. Permita pop-ups para este site.', 'err'); return; }
+      w.document.open(); w.document.write(doc.replace('</body>', '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body>')); w.document.close();
+    },
     simDescartar(sid) { const s = lerSims().find(x => x.id === sid); if (!s) return; if (!confirm('Descartar a simulação "' + s.nome + '"? O real não muda.')) return; gravarSims(lerSims().map(x => x.id === sid ? Object.assign({}, x, { descartada: true }) : x)); fechaModal(); if (ST.pf === 'sim_' + sid) ST.pf = null; render(); },
     simParcelarForm() {
       if (!ehSim(ST.pf)) return; const d = dadosAtual(), fats = faturasAbertasSim(d);
