@@ -604,7 +604,7 @@
     if (!e || e[2] === '') return bancoLogo('outro', z);
     if (e[2] === 'b') return bancoLogo(id, z);
     if (id === 'fernando') return '<img src="assets/emissores/fernando.png?v=2" height="' + z + '" alt="' + E(e[1]) + '" style="flex:none;height:' + z + 'px;width:auto;border-radius:5px;background:#fff;padding:2px 4px">'; // logo largo (não é quadrado)
-    if (['assai', 'extra', 'besni', 'torra', 'americanas'].includes(id)) return '<img src="assets/emissores/' + id + '.svg?v=1" width="' + z + '" height="' + z + '" alt="' + E(e[1]) + '" style="flex:none;border-radius:7px;object-fit:contain">';
+    if (['assai', 'extra', 'besni', 'torra', 'americanas'].includes(id)) return '<img src="assets/emissores/' + id + '.svg?v=2" width="' + z + '" height="' + z + '" alt="' + E(e[1]) + '" style="flex:none;border-radius:7px;object-fit:contain">';
     return '<img src="assets/emissores/' + id + '.png?v=2" width="' + z + '" height="' + z + '" alt="' + E(e[1]) + '" style="flex:none;border-radius:7px;background:#fff;object-fit:contain">';
   }
   function bancoLogo(tipo, z) {
