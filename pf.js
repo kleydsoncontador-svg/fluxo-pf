@@ -1360,13 +1360,15 @@
       const s = simDeId(ST.pf); if (!s) return; const ops = (s.ops || []).filter(o => !o.aprovada && o.ativa !== false);
       if (!ops.length) { root.toast('Esta simulação não tem mudanças novas para aprovar.', 'err'); return; }
       const real = lerDados(s.pfId);
-      modal('✅ Aprovar no real', '<div style="font-size:13px;margin-bottom:8px">Isto vai <b>mudar os dados reais</b> de <b>' + E((lerLista().find(x => x.id === s.pfId) || {}).nome || '') + '</b>:</div><ul style="margin:0 0 8px 18px;font-size:12.5px">' + ops.map(o => '<li>' + E(textoOp(o, real)) + '</li>').join('') + '</ul><div style="font-size:12px;color:var(--slate)">Antes de aplicar, o app guarda uma cópia de segurança dos dados reais. Se a fatura já mudou desde a simulação, nada é aplicado.</div>', mm => {
-        const teste = clonar(real); for (const o of ops) { const r = aplicarOp(teste, o); if (r.erro) { root.toast('Não apliquei: ' + r.erro, 'err'); return false; } }
+      modal('✅ Aprovar no real', '<div style="font-size:13px;margin-bottom:8px">Isto vai <b>mudar os dados reais</b> de <b>' + E((lerLista().find(x => x.id === s.pfId) || {}).nome || '') + '</b>. Marque só o que você quer aprovar (nada vem marcado):</div><div style="margin:0 0 8px;font-size:12.5px">' + ops.map(o => '<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" data-opaprov="' + o.id + '" style="margin-top:2px"><span>' + E(textoOp(o, real)) + '</span></label>').join('') + '</div><div style="font-size:12px;color:var(--slate)">O que ficar desmarcado continua só na simulação. Antes de aplicar, o app guarda uma cópia de segurança dos dados reais. Se a fatura já mudou desde a simulação, nada é aplicado.</div>', mm => {
+        const ids = [...mm.querySelectorAll('input[data-opaprov]:checked')].map(x => x.getAttribute('data-opaprov')); if (!ids.length) { root.toast('Marque pelo menos uma mudança para aprovar.', 'err'); return false; }
+        const esc = ops.filter(o => ids.includes(o.id));
+        const teste = clonar(real); for (const o of esc) { const r = aplicarOp(teste, o); if (r.erro) { root.toast('Não apliquei: ' + r.erro, 'err'); return false; } }
         gravarChave('kcbm_pf_bkp_aprov_' + s.pfId + '_' + Date.now(), clonar(real));
         gravarDados(s.pfId, teste);
-        gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).map(o => (o.ativa === false || o.aprovada) ? o : Object.assign({}, o, { aprovada: true, aprovadaEm: Date.now() })) }) : x));
+        gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).map(o => (o.ativa === false || o.aprovada || !ids.includes(o.id)) ? o : Object.assign({}, o, { aprovada: true, aprovadaEm: Date.now() })) }) : x));
         ST.pf = s.pfId; ST.aba = 'movimentacao'; render(); root.toast('Aprovado: a mudança agora vale no real.', 'ok');
-      }, 'Aprovar e aplicar no real', 600);
+      }, 'Aprovar o que marquei', 600);
     },
     aba(a) { ST.aba = a; ST.mesFatura = null; render(); },
     mesLista(n) { ST.mesLista = somaMes(ST.mesLista, n); render(); },
