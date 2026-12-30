@@ -1307,11 +1307,8 @@
     // ── simulações ──
     simulacoes(pid) {
       const p = lerLista().find(x => x.id === pid); if (!p) return;
-      const lista = lerSims().filter(s => s.pfId === pid && !s.descartada);
-      const linhas = lista.map(s => '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--border)"><div style="flex:1;min-width:160px"><b>' + E(s.nome) + '</b><div style="font-size:11px;color:var(--slate)">criada em ' + br(new Date(s.criado).toISOString().slice(0, 10)) + ' · ' + (s.ops || []).length + ' mudança(s)</div></div>'
-        + B('Abrir', "kcbmPf.simAbrir('" + s.id + "')", 'bp') + ' ' + B('Comparar', "kcbmPf.simComparar('" + s.id + "')")+ '</div>').join('');
-      modal('🧪 Simulações — ' + E(p.nome), '<div style="font-size:12.5px;color:var(--slate);margin-bottom:8px">Uma simulação é uma cópia dos dados reais, sempre atualizada. Tudo o que muda nela fica só nela; o real não é tocado.</div>'
-        + (linhas || '<div style="font-size:12.5px;margin-bottom:8px">Nenhuma simulação ainda. Peça ao Claude para criar a que você quer testar.</div>'), null, '', 620);
+      const lista = lerSims().filter(s => s.pfId === pid && !s.descartada), s0 = lista.slice().sort((a, b) => (b.criado || 0) - (a.criado || 0))[0];
+      modal('🧪 Simulação — ' + E(p.nome), s0 ? '<div style="font-size:12.5px;color:var(--slate);margin-bottom:12px">Cópia dos dados reais, sempre atualizada. Lá dentro você marca e desmarca o que quer manter na simulação; o real não é tocado.</div><div style="display:flex;gap:10px">' + B('Abrir', "kcbmPf.simAbrir('" + s0.id + "')", 'bp') + B('Comparar com o real', "kcbmPf.simComparar('" + s0.id + "')") + '</div>' : '<div style="font-size:12.5px;margin-bottom:8px">Nenhuma simulação ainda. Peça ao Claude para criar a que você quer testar.</div>', null, '', 480);
     },
     simAbrir(sid) { refazSim(sid); fechaModal(); ST.pf = 'sim_' + sid; ST.tela = 'lista'; ST.aba = 'cartoes'; ST.mesSaldo = null; ST.cartaoSel = null; ST.mesFatura = null; render(); },
     simComparar(sid) { const s = lerSims().find(x => x.id === sid); if (!s) return; if (ST.pf !== 'sim_' + sid) refazSim(sid); modal('📊 Real × Simulação — ' + E(s.nome), tabelaComparaSim(s), null, '', 760); },
