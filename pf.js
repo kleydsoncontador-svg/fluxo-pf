@@ -1176,13 +1176,15 @@
     if (o.totalFatura != null && cents(f.aberto) !== cents(o.totalFatura)) return { erro: 'A fatura mudou desde a simulação (era ' + R$(o.totalFatura) + ', agora ' + R$(f.aberto) + ').' };
     if (!(o.entrada >= 0) || !(o.n >= 1) || !(o.parcela > 0)) return { erro: 'Informe a entrada, o nº de parcelas e o valor da parcela.' };
     if ((d.pagar || []).some(it => it.parcId === o.id)) return { erro: 'Esta operação já foi aplicada aqui.' };
+    // Modelo do cartão: a fatura sai inteira (ajuste negativo); a ENTRADA é paga pelo banco no vencimento; cada PARCELA volta como compra no cartão,
+    // dentro das próximas faturas (fev, mar, …). O limite só volta conforme cada parcela é paga.
     const dia = +f.venc.slice(8, 10), pag = [];
-    if (o.entrada > 0) pag.push({ n: 1, venc: f.venc, valor: o.entrada, pago: false, dataPago: null });
-    for (let i = 0; i < o.n; i++) pag.push({ n: pag.length + 1, venc: diaNoMes(somaMes(f.venc.slice(0, 7), i + 1), dia), valor: o.parcela, pago: false, dataPago: null });
-    const total = pag.reduce((a, p) => a + cents(p.valor), 0) / 100;
+    for (let i = 0; i < o.n; i++) pag.push({ n: i + 1, fatura: somaMes(o.fatura, i + 1), venc: diaNoMes(somaMes(f.venc.slice(0, 7), i + 1), dia), valor: o.parcela, pago: false, dataPago: null });
+    const totalParc = pag.reduce((a, p) => a + cents(p.valor), 0), total = (totalParc + cents(o.entrada)) / 100;
     d.pagar = d.pagar || [];
     d.pagar.push({ id: uid(), data: f.venc, fornecedor: 'Parcelamento da fatura', tipo: 'Ajuste', valor: -f.aberto, parcelado: false, n: 1, forma: 'cartao', cartaoId: c.id, ajuste: true, parcId: o.id, parcelas: [{ n: 1, fatura: o.fatura, venc: f.venc, valor: -f.aberto, pago: false, dataPago: null }] });
-    d.pagar.push({ id: uid(), data: f.venc, fornecedor: ('PARCELAMENTO DA FATURA ' + c.nome).toUpperCase(), tipo: 'Parcelamentos de Faturas de Cartões de Créditos', valor: total, parcelado: true, n: pag.length, forma: 'avista', cartaoId: null, venc1: f.venc, parcId: o.id, parcelas: pag });
+    if (o.entrada > 0) d.pagar.push({ id: uid(), data: f.venc, fornecedor: ('ENTRADA DO PARCELAMENTO DA FATURA ' + c.nome).toUpperCase(), tipo: 'Parcelamentos de Faturas de Cartões de Créditos', valor: o.entrada, parcelado: false, n: 1, forma: 'avista', cartaoId: null, venc1: f.venc, parcId: o.id, parcelas: [{ n: 1, venc: f.venc, valor: o.entrada, pago: false, dataPago: null }] });
+    d.pagar.push({ id: uid(), data: f.venc, fornecedor: ('PARCELAMENTO DA FATURA ' + c.nome).toUpperCase(), tipo: 'Parcelamentos de Faturas de Cartões de Créditos', valor: totalParc / 100, parcelado: true, n: pag.length, forma: 'cartao', cartaoId: c.id, parcId: o.id, parcelas: pag });
     return { ok: true, total, juros: Math.round((cents(total) - cents(f.aberto))) / 100, fatura: f.aberto, venc: f.venc, cartao: c.nome };
   }
   // A simulação sempre parte dos dados REAIS de agora: copia o real e reaplica as operações da simulação (as já aprovadas já estão no real).
