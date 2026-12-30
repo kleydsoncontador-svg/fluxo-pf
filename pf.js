@@ -387,7 +387,7 @@
     if (l.classe) return l.valor < 0 ? 'D Despesa — ' + (l.classe.categoria || 'Gastos') + ' · C ' + banco : 'D ' + banco + ' · C Receita — ' + (l.classe.categoria || 'Entradas');
     return '';
   }
-  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, planoRepasse, aplicarRepasse, desfazerRepasse, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio };
+  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, planoRepasse, aplicarRepasse, desfazerRepasse, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio, saldoSerie, aplicarParcelarFatura };
 
   // Símbolo de cada bandeira (desenho simples em SVG, sem imagem externa). Bandeira própria/desconhecida: cartão genérico com as iniciais.
   function bandeiraSvg(nome, h) {
@@ -440,13 +440,13 @@
   const B = (txt, on, cls, ttl) => '<button class="btn ' + (cls || 'bo') + ' bsm" ' + (ttl ? 'title="' + E(ttl) + '" ' : '') + 'onclick="' + on + '">' + txt + '</button>';
   const btnTransf0 = (d, x) => (x && !x.p.pago && (d.cartoes || []).length > 1 && !bloqueioTransf(x.item, x.p)) ? B('⇄', "kcbmPf.transferirForm('" + x.item.id + "'," + x.p.n + ")", 'bo', 'Transferir para outro cartão (só esta fatura ou daqui em diante)') + ' ' : '';
   // 👥 = passar a cobrança para outra pessoa pagar; ↩ = desfazer um repasse já feito (só nas linhas de repasse)
-  const btnRepasse = (d, x) => { if (!x || !x.item) return ''; if (x.item.repasse) return (x.p && x.p.pago) ? '' : B('↩', "kcbmPf.repasseDesfazer('" + x.item.repasse.id + "')", 'bo', 'Desfazer este repasse entre pessoas') + ' '; return (!x.p.pago && !bloqueioRepasse(x.item, x.p) && lerLista().length > 1) ? B('👥', "kcbmPf.repasseForm('" + x.item.id + "'," + x.p.n + ")", 'bo', 'Passar esta cobrança para outra pessoa pagar') + ' ' : ''; };
+  const btnRepasse = (d, x) => { if (!x || !x.item || ehSim(ST.pf)) return ''; if (x.item.repasse) return (x.p && x.p.pago) ? '' : B('↩', "kcbmPf.repasseDesfazer('" + x.item.repasse.id + "')", 'bo', 'Desfazer este repasse entre pessoas') + ' '; return (!x.p.pago && !bloqueioRepasse(x.item, x.p) && lerLista().length > 1) ? B('👥', "kcbmPf.repasseForm('" + x.item.id + "'," + x.p.n + ")", 'bo', 'Passar esta cobrança para outra pessoa pagar') + ' ' : ''; };
   const btnTransf = (d, x) => btnTransf0(d, x) + btnRepasse(d, x);
   const IN = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--white);color:var(--ink);font:inherit;font-size:13px';
   const TH = 'padding:7px 9px;text-align:left;font-size:11.5px;white-space:nowrap;background:var(--ink2);color:#fff';
   const TD = 'padding:6px 9px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:top';
   const dadosAtual = () => { const d = lerDados(ST.pf); let mu = garantirRecorrencias(d, somaMes(fechMes(), LIMITE_MESES)); if (garantirBancos(d)) mu = true; if (garantirInfinitePay(d)) mu = true; if (acertarFaturaSaldoInicial(d)) mu = true; if (parearTransferencias(d)) mu = true; if (sincronizarTaxasCartao(d)) mu = true; if (mu) gravarDados(ST.pf, d); return d; };
-  const pfAtual = () => lerLista().find(x => x.id === ST.pf);
+  const pfAtual = () => { if (ehSim(ST.pf)) { const s = simDeId(ST.pf), b = s && lerLista().find(x => x.id === s.pfId); return (s && b) ? Object.assign({}, b, { id: ST.pf, nome: '🧪 SIMULAÇÃO: ' + s.nome + ' (' + b.nome + ')' }) : undefined; } return lerLista().find(x => x.id === ST.pf); };
   // Tabela com cabeçalho congelado (fica visível ao rolar) e linha de filtros logo abaixo (um campo por coluna; filtra na hora, sem recarregar).
   function tabela(cols, linhas, vazio, semFiltro) {
     const sig = cols.map(c => String(c.t).replace(/<[^>]*>/g, '')).join('|') + '#' + (ST.pf || '') + (ST.aba || '') + (ST.tela || '');
@@ -530,7 +530,7 @@
       const d = lerDados(p.id), m = fechMes() < mesInicio(d) ? mesInicio(d) : fechMes();
       const sp = saldoMes(d, 'pagar', m), sr = saldoMes(d, 'receber', m), SSp = saldoSerie(d), LSp = SSp.linhas.find(x => x.k === SSp.m) || { fim: 0 }, dif = LSp.fim; // Saldo total = "Saldo no fim do mês" da aba Saldo (o mesmo número)
       return '<tr style="cursor:pointer" onclick="kcbmPf.abrir(\'' + p.id + '\')"><td style="' + TD + ';font-weight:600">' + E(p.nome) + '</td>' + td(E(fmtCpf(p.cpf)) || '—') + td(R$(sp.final), 1) + td(R$(sr.final), 1) + td('<b style="color:' + (dif < 0 ? '#dc2626' : '#16a34a') + '">' + R$(dif) + '</b>', 1)
-        + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + B('Abrir', "kcbmPf.abrir('" + p.id + "')", 'bp') + ' ' + B('✏️', "kcbmPf.editarPessoa('" + p.id + "')", 'bo', 'Editar nome/CPF') + ' ' + B('🗑', "kcbmPf.excluirPessoa('" + p.id + "')", 'bo', 'Excluir esta pessoa e todos os dados dela (pede confirmação)') + '</td></tr>';
+        + '<td style="' + TD + ';text-align:right;white-space:nowrap" onclick="event.stopPropagation()">' + B('Abrir', "kcbmPf.abrir('" + p.id + "')", 'bp') + ' ' + B('🧪 Simulação', "kcbmPf.simulacoes('" + p.id + "')", 'bo', 'Abrir uma simulação: cópia dos dados reais para testar parcelamentos sem mexer no real') + ' ' + B('✏️', "kcbmPf.editarPessoa('" + p.id + "')", 'bo', 'Editar nome/CPF') + ' ' + B('🗑', "kcbmPf.excluirPessoa('" + p.id + "')", 'bo', 'Excluir esta pessoa e todos os dados dela (pede confirmação)') + '</td></tr>';
     });
     el().innerHTML = '<div style="padding:18px 22px 40px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div style="font-size:1.3rem;font-weight:700">Pessoa Física</div>'
       + '<div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">' + B('🏷 Tipos de gasto / receita', "kcbmPf.tela('tipos')") + B(ICO_DOIS + ' A quem pago / de quem recebo', "kcbmPf.tela('terceiros')") + B(ICO_UM + ' Por quem pago', "kcbmPf.tela('porquem')") + B('⬇ Exportar dados', 'kcbmPf.exportar()', 'bo', 'Baixa um arquivo com tudo deste módulo (para levar ao Fluxo PF ou guardar como backup)') + B('+ Nova pessoa física', 'kcbmPf.novaPessoa()', 'bp') + '</div></div>'
@@ -571,7 +571,7 @@
     const p = pfAtual(); if (!p) { ST.pf = null; return telaLista(); }
     if (isMob() && MOB_ABAS.indexOf(ST.aba) < 0) ST.aba = 'movimentacao';
     const abas = ABAS.filter(a => !isMob() || MOB_ABAS.indexOf(a[0]) >= 0).map(a => '<button class="kpfTab" onclick="kcbmPf.aba(\'' + a[0] + '\')" style="padding:8px 14px;border:1px solid var(--border);border-bottom:' + (ST.aba === a[0] ? '3px solid var(--teal)' : '1px solid var(--border)') + ';background:' + (ST.aba === a[0] ? 'var(--white)' : 'transparent') + ';color:var(--ink);font-weight:' + (ST.aba === a[0] ? '700' : '500') + ';border-radius:8px 8px 0 0;cursor:pointer;font-size:12.5px;white-space:nowrap">' + '<span class="kpfI">' + a[1] + '</span><span class="lg"> ' + a[2] + '</span><span class="sh">' + a[3] + '</span></button>').join('');
-    el().innerHTML = '<div style="padding:16px 22px 40px"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">' + B('← Pessoas físicas', 'kcbmPf.voltar()') + '<div style="font-size:1.25rem;font-weight:700">' + E(p.nome) + '</div><div style="font-size:12px;color:var(--slate)">' + E(fmtCpf(p.cpf)) + '</div>' + B('🧾 Anexar nota fiscal', 'kcbmPf.notaAnexar()', 'bo soDesk', 'Anexar NFC-e / nota fiscal (XML ou PDF)') + '</div>'
+    el().innerHTML = '<div style="padding:16px 22px 40px"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">' + B(ehSim(ST.pf) ? '← Sair da simulação' : '← Pessoas físicas', 'kcbmPf.voltar()') + '<div style="font-size:1.25rem;font-weight:700">' + E(p.nome) + '</div><div style="font-size:12px;color:var(--slate)">' + E(fmtCpf(p.cpf)) + '</div>' + (ehSim(ST.pf) ? '' : B('🧾 Anexar nota fiscal', 'kcbmPf.notaAnexar()', 'bo soDesk', 'Anexar NFC-e / nota fiscal (XML ou PDF)')) + '</div>' + bannerSim()
       + '<div class="kpfTabs" style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px solid var(--border)">' + abas + '</div><div id="kpfAba">' + telaAba() + '</div></div>';
   }
   function telaAba() {
@@ -1158,6 +1158,48 @@
 
 
   // ───────────── ações ─────────────
+  // ───────────── SIMULAÇÃO ─────────────
+  // Uma simulação é uma CÓPIA dos dados reais de uma pessoa (chave kcbm_pf_sim_<id>) aberta como se fosse outra pessoa (id "sim_<id>").
+  // Nada feito nela toca o real. Cada mudança é uma "operação" guardada na lista (kcbm_pf_simlista); "Aprovar" repete as operações no real, com cópia de segurança antes.
+  const lerSims = () => { const v = lerChave('kcbm_pf_simlista', []); return Array.isArray(v) ? v : []; };
+  const gravarSims = l => gravarChave('kcbm_pf_simlista', l);
+  const ehSim = id => /^sim_/.test(String(id || ''));
+  const simDeId = id => lerSims().find(s => 'sim_' + s.id === id);
+  const clonar = o => JSON.parse(JSON.stringify(o));
+  // Operação "parcelar fatura": a fatura é zerada por uma linha de ajuste negativa (as compras continuam visíveis) e o pagamento vira entrada + parcelas fora do cartão.
+  function aplicarParcelarFatura(d, o) {
+    const c = (d.cartoes || []).find(x => x.id === o.cartaoId); if (!c) return { erro: 'Cartão não encontrado.' };
+    const f = faturasDoCartao(d, o.cartaoId).find(x => x.fatura === o.fatura); if (!f) return { erro: 'Fatura não encontrada.' };
+    if (f.pago > 0 || f.aberto <= 0) return { erro: 'Esta fatura já tem baixa ou não tem nada em aberto.' };
+    if (o.totalFatura != null && cents(f.aberto) !== cents(o.totalFatura)) return { erro: 'A fatura mudou desde a simulação (era ' + R$(o.totalFatura) + ', agora ' + R$(f.aberto) + ').' };
+    if (!(o.entrada >= 0) || !(o.n >= 1) || !(o.parcela > 0)) return { erro: 'Informe a entrada, o nº de parcelas e o valor da parcela.' };
+    if ((d.pagar || []).some(it => it.parcId === o.id)) return { erro: 'Esta operação já foi aplicada aqui.' };
+    const dia = +f.venc.slice(8, 10), pag = [];
+    if (o.entrada > 0) pag.push({ n: 1, venc: f.venc, valor: o.entrada, pago: false, dataPago: null });
+    for (let i = 0; i < o.n; i++) pag.push({ n: pag.length + 1, venc: diaNoMes(somaMes(f.venc.slice(0, 7), i + 1), dia), valor: o.parcela, pago: false, dataPago: null });
+    const total = pag.reduce((a, p) => a + cents(p.valor), 0) / 100;
+    d.pagar = d.pagar || [];
+    d.pagar.push({ id: uid(), data: f.venc, fornecedor: 'Parcelamento da fatura', tipo: 'Ajuste', valor: -f.aberto, parcelado: false, n: 1, forma: 'cartao', cartaoId: c.id, ajuste: true, parcId: o.id, parcelas: [{ n: 1, fatura: o.fatura, venc: f.venc, valor: -f.aberto, pago: false, dataPago: null }] });
+    d.pagar.push({ id: uid(), data: f.venc, fornecedor: ('PARCELAMENTO DA FATURA ' + c.nome).toUpperCase(), tipo: 'Parcelamentos de Faturas de Cartões de Créditos', valor: total, parcelado: true, n: pag.length, forma: 'avista', cartaoId: null, venc1: f.venc, parcId: o.id, parcelas: pag });
+    return { ok: true, total, juros: Math.round((cents(total) - cents(f.aberto))) / 100, fatura: f.aberto, venc: f.venc, cartao: c.nome };
+  }
+  const textoOp = (o, d) => { const c = ((d && d.cartoes) || []).find(x => x.id === o.cartaoId); return 'Parcelar a fatura do ' + (c ? c.nome : 'cartão') + ' (' + R$(o.totalFatura) + '): entrada de ' + R$(o.entrada) + ' + ' + o.n + ' parcela(s) de ' + R$(o.parcela) + ' — total ' + R$(o.entrada + o.n * o.parcela); };
+  function faturasAbertasSim(d) { const out = []; (d.cartoes || []).forEach(c => faturasDoCartao(d, c.id).forEach(f => { if (f.aberto > 0 && !(f.pago > 0)) out.push({ cartao: c, ...f }); })); return out.sort((a, b) => a.venc.localeCompare(b.venc)); }
+  function tabelaComparaSim(s) {
+    const real = lerDados(s.pfId), sim = lerDados('sim_' + s.id), A = saldoSerie(real).linhas, Bz = saldoSerie(sim).linhas;
+    const cor = v => '<span style="color:' + (v < 0 ? '#dc2626' : '#16a34a') + '">' + R$(v) + '</span>';
+    const dif = v => '<b style="color:' + (v < 0 ? '#dc2626' : (v > 0 ? '#16a34a' : 'var(--slate)')) + '">' + (v > 0 ? '+' : '') + R$(v) + '</b>';
+    let minR = Infinity, minS = Infinity; const lin = A.slice(0, 13).map((x, i) => { const y = Bz[i] || x, df = Math.round((y.fim - x.fim) * 100) / 100; minR = Math.min(minR, x.fim); minS = Math.min(minS, y.fim); return '<tr>' + td(rotMes(x.k)) + td(cor(x.fim), 1) + td(cor(y.fim), 1) + td(dif(df), 1) + '</tr>'; });
+    const ops = (s.ops || []).map(o => '<li>' + E(textoOp(o, real)) + (o.aprovada ? ' <i>(já aprovada no real)</i>' : '') + '</li>').join('');
+    let custo = '';
+    (s.ops || []).forEach(o => { const total = o.entrada + o.n * o.parcela, ex = Math.round((total - o.totalFatura) * 100) / 100; custo += '<div style="margin:3px 0">Custo do parcelamento: paga <b>' + R$(total) + '</b> no lugar de <b>' + R$(o.totalFatura) + '</b> → <b style="color:#dc2626">' + R$(ex) + ' a mais</b> (' + (o.totalFatura ? (ex / o.totalFatura * 100).toFixed(1).replace('.', ',') : '0') + '%).</div>'; });
+    const fimA = A[Math.min(12, A.length - 1)].fim, fimB = (Bz[Math.min(12, Bz.length - 1)] || {}).fim;
+    return '<div style="font-size:12.5px;margin-bottom:8px"><b>O que esta simulação muda:</b><ul style="margin:4px 0 6px 18px">' + (ops || '<li>Ainda nada.</li>') + '</ul>' + custo + '<div style="margin-top:4px">Menor saldo no período: real <b>' + R$(minR) + '</b> · simulação <b>' + R$(minS) + '</b>. No fim de 12 meses: real <b>' + R$(fimA) + '</b> · simulação <b>' + R$(fimB) + '</b>.</div></div>'
+      + tabela([{ t: 'Mês' }, { t: 'Saldo no fim do mês — REAL', r: 1 }, { t: 'Saldo no fim do mês — SIMULAÇÃO', r: 1 }, { t: 'Diferença', r: 1 }], lin, '', 1);
+  }
+  const bannerSim = () => { if (!ehSim(ST.pf)) return ''; const s = simDeId(ST.pf); if (!s) return ''; return '<div style="border:2px dashed #f59e0b;background:rgba(245,158,11,.12);border-radius:10px;padding:9px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:12.5px"><b>🧪 SIMULAÇÃO</b> — cópia dos dados reais. <b>Nada aqui muda o real</b> até você aprovar.</div>' + B('➕ Parcelar fatura', 'kcbmPf.simParcelarForm()', 'bp') + B('📊 Comparar com o real', "kcbmPf.simComparar('" + s.id + "')") + B('✅ Aprovar no real', 'kcbmPf.simAprovar()', 'bo') + B('🗑 Descartar', "kcbmPf.simDescartar('" + s.id + "')", 'bo') + '</div>'; };
+  const fechaModal = () => { const m = document.getElementById('kpfModal'); if (m) m.remove(); };
+
   const K = {
     tela(t) { ST.tela = t; ST.pf = null; render(); },
     exportar() { // backup de tudo do módulo (lista, cadastros universais e os dados de cada pessoa)
@@ -1172,6 +1214,50 @@
     excluirPessoa(id) { const p = lerLista().find(x => x.id === id); if (!p) return; if (!confirm('Excluir "' + p.nome + '" e TODOS os dados dela (contas, extrato, cartões)?\n\nNão dá para desfazer.')) return; if (prompt('Para confirmar, digite o nome da pessoa:') !== p.nome) { root.toast('Nome não confere — nada foi excluído.', 'err'); return; } gravarLista(lerLista().filter(x => x.id !== id)); render(); },
     abrir(id) { ST.pf = id; ST.tela = 'lista'; ST.aba = 'movimentacao'; ST.mesSaldo = null; ST.cartaoSel = null; ST.mesFatura = null; render(); },
     voltar() { ST.pf = null; ST.tela = 'lista'; render(); },
+    // ── simulações ──
+    simulacoes(pid) {
+      const p = lerLista().find(x => x.id === pid); if (!p) return;
+      const lista = lerSims().filter(s => s.pfId === pid && !s.descartada);
+      const linhas = lista.map(s => '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--border)"><div style="flex:1;min-width:160px"><b>' + E(s.nome) + '</b><div style="font-size:11px;color:var(--slate)">criada em ' + br(new Date(s.criado).toISOString().slice(0, 10)) + ' · ' + (s.ops || []).length + ' mudança(s)</div></div>'
+        + B('Abrir', "kcbmPf.simAbrir('" + s.id + "')", 'bp') + ' ' + B('Comparar', "kcbmPf.simComparar('" + s.id + "')") + ' ' + B('🗑', "kcbmPf.simDescartar('" + s.id + "')", 'bo', 'Descartar esta simulação (o real não muda)') + '</div>').join('');
+      modal('🧪 Simulações — ' + E(p.nome), '<div style="font-size:12.5px;color:var(--slate);margin-bottom:8px">Uma simulação é uma cópia dos dados reais de hoje. Tudo o que você mudar nela fica só nela; o real não é tocado. Se gostar do resultado, aprove e a mudança passa para o real (com cópia de segurança).</div>'
+        + (linhas || '<div style="font-size:12.5px;margin-bottom:8px">Nenhuma simulação ainda.</div>') + '<div style="margin-top:12px;font-weight:700;font-size:12.5px">Nova simulação</div>' + campo('Nome', inp('kpfSimNome', '', 'text', 'maxlength="80" placeholder="Ex.: Parcelar fatura do BRB em 6x"')), m => {
+        const nome = (val(m, 'kpfSimNome') || '').trim(); if (!nome) { root.toast('Dê um nome à simulação.', 'err'); return false; }
+        const sid = uid(), real = lerDados(pid);
+        gravarChave('kcbm_pf_sim_' + sid, clonar(real));
+        gravarSims(lerSims().concat([{ id: sid, pfId: pid, nome, criado: Date.now(), ops: [] }]));
+        K.simAbrir(sid);
+      }, 'Criar e abrir', 620);
+    },
+    simAbrir(sid) { fechaModal(); ST.pf = 'sim_' + sid; ST.tela = 'lista'; ST.aba = 'cartoes'; ST.mesSaldo = null; ST.cartaoSel = null; ST.mesFatura = null; render(); },
+    simComparar(sid) { const s = lerSims().find(x => x.id === sid); if (!s) return; modal('📊 Real × Simulação — ' + E(s.nome), tabelaComparaSim(s), null, '', 760); },
+    simDescartar(sid) { const s = lerSims().find(x => x.id === sid); if (!s) return; if (!confirm('Descartar a simulação "' + s.nome + '"? O real não muda.')) return; gravarSims(lerSims().map(x => x.id === sid ? Object.assign({}, x, { descartada: true }) : x)); fechaModal(); if (ST.pf === 'sim_' + sid) ST.pf = null; render(); },
+    simParcelarForm() {
+      if (!ehSim(ST.pf)) return; const d = dadosAtual(), fats = faturasAbertasSim(d);
+      if (!fats.length) { root.toast('Não há fatura em aberto para parcelar.', 'err'); return; }
+      const opts = fats.map(f => [f.cartao.id + '|' + f.fatura, f.cartao.nome + ' — vence ' + br(f.venc) + ' — ' + R$(f.aberto) + ' em aberto']);
+      const m = modal('Parcelar fatura (simulação)', campo('Fatura', sel('kpfSpFat', opts, opts[0][0])) + campo('Entrada (R$) — paga no vencimento da fatura', inp('kpfSpEnt', '', 'text', 'inputmode="decimal"'), 'Se o parcelamento não tem entrada, deixe 0.') + campo('Nº de parcelas depois da entrada', inp('kpfSpN', '6', 'number', 'min="1" max="60"')) + campo('Valor de cada parcela (R$)', inp('kpfSpPar', '', 'text', 'inputmode="decimal"'), 'Use os valores que o banco mostra na fatura (Plano Fácil).') + '<div id="kpfSpPrev" style="font-size:12.5px;margin-top:6px"></div>', mm => {
+        const [cid, fat] = String(val(mm, 'kpfSpFat') || '').split('|'), f = fats.find(x => x.cartao.id === cid && x.fatura === fat); if (!f) return false;
+        const o = { id: uid(), tipo: 'parcelarFatura', cartaoId: cid, fatura: fat, totalFatura: f.aberto, entrada: num(val(mm, 'kpfSpEnt')), n: Math.floor(num(val(mm, 'kpfSpN'))), parcela: num(val(mm, 'kpfSpPar')), criado: Date.now() };
+        const d2 = dadosAtual(), r = aplicarParcelarFatura(d2, o); if (r.erro) { root.toast(r.erro, 'err'); return false; }
+        gravarDados(ST.pf, d2); const s = simDeId(ST.pf); gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).concat([o]) }) : x));
+        render(); setTimeout(() => K.simComparar(s.id), 50);
+      }, 'Aplicar na simulação', 560);
+      const prev = () => { const [cid, fat] = String(val(m, 'kpfSpFat') || '').split('|'), f = fats.find(x => x.cartao.id === cid && x.fatura === fat); if (!f) return; const ent = num(val(m, 'kpfSpEnt')), n = Math.floor(num(val(m, 'kpfSpN'))), pa = num(val(m, 'kpfSpPar')), tot = ent + n * pa, ex = Math.round((tot - f.aberto) * 100) / 100; m.querySelector('#kpfSpPrev').innerHTML = (pa > 0 && n >= 1) ? 'Total a pagar: <b>' + R$(tot) + '</b> · custo a mais: <b style="color:' + (ex > 0 ? '#dc2626' : '#16a34a') + '">' + R$(ex) + '</b> (' + (f.aberto ? (ex / f.aberto * 100).toFixed(1).replace('.', ',') : '0') + '%)' : ''; };
+      ['kpfSpFat', 'kpfSpEnt', 'kpfSpN', 'kpfSpPar'].forEach(i => { const x = m.querySelector('#' + i); if (x) { x.oninput = prev; x.onchange = prev; } });
+    },
+    simAprovar() {
+      const s = simDeId(ST.pf); if (!s) return; const ops = (s.ops || []).filter(o => !o.aprovada);
+      if (!ops.length) { root.toast('Esta simulação não tem mudanças novas para aprovar.', 'err'); return; }
+      const real = lerDados(s.pfId);
+      modal('✅ Aprovar no real', '<div style="font-size:13px;margin-bottom:8px">Isto vai <b>mudar os dados reais</b> de <b>' + E((lerLista().find(x => x.id === s.pfId) || {}).nome || '') + '</b>:</div><ul style="margin:0 0 8px 18px;font-size:12.5px">' + ops.map(o => '<li>' + E(textoOp(o, real)) + '</li>').join('') + '</ul><div style="font-size:12px;color:var(--slate)">Antes de aplicar, o app guarda uma cópia de segurança dos dados reais. Se a fatura já mudou desde a simulação, nada é aplicado.</div>', mm => {
+        const teste = clonar(real); for (const o of ops) { const r = aplicarParcelarFatura(teste, o); if (r.erro) { root.toast('Não apliquei: ' + r.erro, 'err'); return false; } }
+        gravarChave('kcbm_pf_bkp_aprov_' + s.pfId + '_' + Date.now(), clonar(real));
+        gravarDados(s.pfId, teste);
+        gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).map(o => Object.assign({}, o, { aprovada: true, aprovadaEm: Date.now() })) }) : x));
+        ST.pf = s.pfId; ST.aba = 'movimentacao'; render(); root.toast('Aprovado: a mudança agora vale no real.', 'ok');
+      }, 'Aprovar e aplicar no real', 600);
+    },
     aba(a) { ST.aba = a; ST.mesFatura = null; render(); },
     mesLista(n) { ST.mesLista = somaMes(ST.mesLista, n); render(); },
     mesSaldo(n) { ST.mesSaldo = somaMes(ST.mesSaldo || mesInicio(dadosAtual()), n); render(); },
