@@ -15,6 +15,7 @@
   const rotMes = m => MESES[+m.slice(5, 7) - 1].replace(/^./, c => c.toUpperCase()) + ' de ' + m.slice(0, 4);
   const somaMes = (m, n) => { const y = +m.slice(0, 4), mm = +m.slice(5, 7) - 1 + n; const d = new Date(y, mm, 1); return d.getFullYear() + '-' + p2(d.getMonth() + 1); };
   const fimMes = m => { const y = +m.slice(0, 4), mm = +m.slice(5, 7); return m + '-' + p2(new Date(y, mm, 0).getDate()); };
+  const ultimoDiaUtil = m => { const ult = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(); let d = ult; while ([0, 6].includes(new Date(+m.slice(0, 4), +m.slice(5, 7) - 1, d).getDay())) d--; return m + '-' + p2(d); };
   const diaNoMes = (m, dia) => { const ult = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(); return m + '-' + p2(Math.min(dia, ult)); };
   const dataMaisDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -107,7 +108,7 @@
     const passo = item.freq === 'anual' ? 12 : 1, ultimo = item.parcelas.length ? item.parcelas.reduce((a, p) => p.mes > a ? p.mes : a, '0000-00') : null;
     let m = ultimo ? somaMes(ultimo, passo) : item.inicio;
     const limite = item.fim ? somaMes(item.fim, -1) : ateMes;
-    for (; m <= limite && m <= ateMes; m = somaMes(m, passo)) { if ((item.puladas || []).indexOf(m) >= 0) continue; nova(m, diaNoMes(m, +item.diaVenc || 1)); mudou = true; }
+    for (; m <= limite && m <= ateMes; m = somaMes(m, passo)) { if ((item.puladas || []).indexOf(m) >= 0) continue; nova(m, item.ultimoUtil ? ultimoDiaUtil(m) : diaNoMes(m, +item.diaVenc || 1)); mudou = true; }
     return mudou;
   }
   function garantirRecorrencias(d, ateMes) {
@@ -387,7 +388,7 @@
     if (l.classe) return l.valor < 0 ? 'D Despesa — ' + (l.classe.categoria || 'Gastos') + ' · C ' + banco : 'D ' + banco + ' · C Receita — ' + (l.classe.categoria || 'Entradas');
     return '';
   }
-  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, planoRepasse, aplicarRepasse, desfazerRepasse, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio, saldoSerie, aplicarParcelarFatura, get aplicarOp() { return aplicarOp; }, relatorioPessoaHTML };
+  root.__kcbmPfTeste = { ultimoDiaUtil, sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, planoRepasse, aplicarRepasse, desfazerRepasse, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio, saldoSerie, aplicarParcelarFatura, get aplicarOp() { return aplicarOp; }, relatorioPessoaHTML };
 
   // Símbolo de cada bandeira (desenho simples em SVG, sem imagem externa). Bandeira própria/desconhecida: cartão genérico com as iniciais.
   function bandeiraSvg(nome, h) {
