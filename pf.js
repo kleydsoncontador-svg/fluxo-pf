@@ -387,7 +387,7 @@
     if (l.classe) return l.valor < 0 ? 'D Despesa — ' + (l.classe.categoria || 'Gastos') + ' · C ' + banco : 'D ' + banco + ' · C Receita — ' + (l.classe.categoria || 'Entradas');
     return '';
   }
-  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, planoRepasse, aplicarRepasse, desfazerRepasse, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio, saldoSerie, aplicarParcelarFatura, relatorioPessoaHTML };
+  root.__kcbmPfTeste = { sincronizarTaxasCartao, garantirBancos, parearTransferencias, transfPendentes, get bancoTipoDe() { return bancoTipoDe; }, baixaAutomatica, mestreDe, gruposCartoes, grupoUso, temaCartao, get CORES_CARTAO() { return CORES_CARTAO; }, bandeiraSvg, lerLista, gravarLista, lerDados, gravarDados, dividir, faturaDaCompra, gerarParcelas, estenderRecorrencia, garantirRecorrencias, planoTransferencia, aplicarTransferencia, opcoesDestino, bloqueioTransf, planoRepasse, aplicarRepasse, desfazerRepasse, naturalNoCartao, deslocarFatura, alterarValorParcela, encerrarRecorrencia, saldoMes, faturasDoCartao, faturasQueVencemNoMes, ajusteDeFatura, limiteUsado, lancamentoTexto, cpfValido, somaMes, num, mesInicio, saldoSerie, aplicarParcelarFatura, aplicarOp, relatorioPessoaHTML };
 
   // Símbolo de cada bandeira (desenho simples em SVG, sem imagem externa). Bandeira própria/desconhecida: cartão genérico com as iniciais.
   function bandeiraSvg(nome, h) {
@@ -1190,7 +1190,7 @@
     const s = lerSims().find(x => x.id === sid); if (!s) return;
     const antigo = lerChave('kcbm_pf_sim_' + sid, null); if (antigo) gravarChave('kcbm_pf_bkp_sim_' + sid, antigo);
     const novo = clonar(lerDados(s.pfId)); const falhas = [];
-    (s.ops || []).filter(o => !o.aprovada).forEach(o => { const r = aplicarParcelarFatura(novo, Object.assign({}, o, { totalFatura: null })); if (r.erro) falhas.push(r.erro); });
+    (s.ops || []).filter(o => !o.aprovada).forEach(o => { const r = aplicarOp(novo, Object.assign({}, o, { totalFatura: null })); if (r.erro) falhas.push(r.erro); });
     ST.simSig = ST.simSig || {}; ST.simSig[sid] = JSON.stringify(lerDados(s.pfId)); gravarChave('kcbm_pf_sim_' + sid, novo); if (falhas.length) root.toast('Atenção: ' + falhas[0], 'err');
   }
   // ───────────── PDF DA PESSOA (relatório bonito: resumo, movimentação, contas e cartões, saldo 12 meses) ─────────────
@@ -1248,7 +1248,20 @@
       return '<!doctype html><html><head><meta charset="utf-8"><base href="' + E(location.href) + '"><title>Fluxo PF — ' + E(pessoa.nome) + ' — ' + rotMes(mes) + '</title><style>' + css + '</style></head><body>' + (op.resumo ? p1 : '') + (op.mov ? p2 : '') + (op.saldos ? p3 : '') + (op.extrato ? p5 : '') + (op.compras ? p6 : '') + (op.evol ? p4 : '') + '<div class="rod">Fluxo PF · gerado em ' + new Date().toLocaleString('pt-BR') + '</div></body></html>';
     } finally { S_().fechAtual = orig; }
   }
-  const textoOp = (o, d) => { const c = ((d && d.cartoes) || []).find(x => x.id === o.cartaoId); return 'Parcelar a fatura do ' + (c ? c.nome : 'cartão') + ' (' + R$(o.totalFatura) + '): entrada de ' + R$(o.entrada) + ' + ' + o.n + ' parcela(s) de ' + R$(o.parcela) + ' — total ' + R$(o.entrada + o.n * o.parcela); };
+  // Operação "empréstimo": entra o dinheiro (a receber na data) e saem as parcelas fixas (a pagar, todo mês no mesmo dia).
+  function aplicarEmprestimo(d, o) {
+    if (!(o.valor > 0) || !(o.n >= 1) || !(o.parcela > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(o.primeiroVenc || '') || !/^\d{4}-\d{2}-\d{2}$/.test(o.data || '')) return { erro: 'Informe valor, parcelas, valor da parcela e datas.' };
+    if ((d.pagar || []).some(it => it.parcId === o.id)) return { erro: 'Esta operação já foi aplicada aqui.' };
+    const dia = +o.primeiroVenc.slice(8, 10), pag = []; for (let i = 0; i < o.n; i++) pag.push({ n: i + 1, venc: diaNoMes(somaMes(o.primeiroVenc.slice(0, 7), i), dia), valor: o.parcela, pago: false, dataPago: null });
+    const total = pag.reduce((a, p) => a + cents(p.valor), 0) / 100, nome = o.fornecedor || 'Empréstimo';
+    d.receber = d.receber || []; d.pagar = d.pagar || [];
+    d.receber.push({ id: uid(), data: o.data, cliente: nome, tipo: 'Empréstimos no PIX', valor: o.valor, parcelado: false, n: 1, forma: 'avista', cartaoId: null, venc1: o.data, parcId: o.id, desc: 'Empréstimo: entrada do dinheiro', parcelas: [{ n: 1, venc: o.data, valor: o.valor, pago: false, dataPago: null }] });
+    d.pagar.push({ id: uid(), data: o.data, fornecedor: nome, tipo: 'Parcelamentos de Dívidas', valor: total, parcelado: true, n: o.n, forma: 'avista', cartaoId: null, venc1: o.primeiroVenc, parcId: o.id, desc: 'Empréstimo de ' + R$(o.valor) + ' em ' + o.n + 'x de ' + R$(o.parcela), parcelas: pag });
+    return { ok: true, total, juros: Math.round(cents(total) - cents(o.valor)) / 100 };
+  }
+  const aplicarOp = (d, o) => o.tipo === 'emprestimo' ? aplicarEmprestimo(d, o) : aplicarParcelarFatura(d, o);
+  const textoOp = (o, d) => o.tipo === 'emprestimo' ? 'Empréstimo ' + (o.fornecedor || '') + ': recebe ' + R$(o.valor) + ' em ' + br(o.data) + ' e paga ' + o.n + 'x de ' + R$(o.parcela) + ' (1ª em ' + br(o.primeiroVenc) + ') — total ' + R$(o.n * o.parcela) : textoOp0(o, d);
+  const textoOp0 = (o, d) => { const c = ((d && d.cartoes) || []).find(x => x.id === o.cartaoId); return 'Parcelar a fatura do ' + (c ? c.nome : 'cartão') + ' (' + R$(o.totalFatura) + '): entrada de ' + R$(o.entrada) + ' + ' + o.n + ' parcela(s) de ' + R$(o.parcela) + ' — total ' + R$(o.entrada + o.n * o.parcela); };
   function faturasAbertasSim(d) { const out = []; (d.cartoes || []).forEach(c => faturasDoCartao(d, c.id).forEach(f => { if (f.aberto > 0 && !(f.pago > 0)) out.push({ cartao: c, ...f }); })); return out.sort((a, b) => a.venc.localeCompare(b.venc)); }
   function tabelaComparaSim(s) {
     const real = lerDados(s.pfId), sim = lerDados('sim_' + s.id), A = saldoSerie(real).linhas, Bz = saldoSerie(sim).linhas;
@@ -1257,12 +1270,12 @@
     let minR = Infinity, minS = Infinity; const lin = A.slice(0, 13).map((x, i) => { const y = Bz[i] || x, df = Math.round((y.fim - x.fim) * 100) / 100; minR = Math.min(minR, x.fim); minS = Math.min(minS, y.fim); return '<tr>' + td(rotMes(x.k)) + td(cor(x.fim), 1) + td(cor(y.fim), 1) + td(dif(df), 1) + '</tr>'; });
     const ops = (s.ops || []).map(o => '<li>' + E(textoOp(o, real)) + (o.aprovada ? ' <i>(já aprovada no real)</i>' : '') + '</li>').join('');
     let custo = '';
-    (s.ops || []).forEach(o => { const total = o.entrada + o.n * o.parcela, ex = Math.round((total - o.totalFatura) * 100) / 100; custo += '<div style="margin:3px 0">Custo do parcelamento: paga <b>' + R$(total) + '</b> no lugar de <b>' + R$(o.totalFatura) + '</b> → <b style="color:#dc2626">' + R$(ex) + ' a mais</b> (' + (o.totalFatura ? (ex / o.totalFatura * 100).toFixed(1).replace('.', ',') : '0') + '%).</div>'; });
+    (s.ops || []).forEach(o => { if (o.tipo === 'emprestimo') { const tt = o.n * o.parcela, ex = Math.round((tt - o.valor) * 100) / 100; custo += '<div style="margin:3px 0">Custo do empréstimo: recebe <b>' + R$(o.valor) + '</b> e paga <b>' + R$(tt) + '</b> → <b style="color:#dc2626">' + R$(ex) + ' de juros e IOF</b> (' + (o.valor ? (ex / o.valor * 100).toFixed(1).replace('.', ',') : '0') + '% do valor).</div>'; return; } const total = o.entrada + o.n * o.parcela, ex = Math.round((total - o.totalFatura) * 100) / 100; custo += '<div style="margin:3px 0">Custo do parcelamento: paga <b>' + R$(total) + '</b> no lugar de <b>' + R$(o.totalFatura) + '</b> → <b style="color:#dc2626">' + R$(ex) + ' a mais</b> (' + (o.totalFatura ? (ex / o.totalFatura * 100).toFixed(1).replace('.', ',') : '0') + '%).</div>'; });
     const fimA = A[Math.min(12, A.length - 1)].fim, fimB = (Bz[Math.min(12, Bz.length - 1)] || {}).fim;
     return '<div style="font-size:12.5px;margin-bottom:8px"><b>O que esta simulação muda:</b><ul style="margin:4px 0 6px 18px">' + (ops || '<li>Ainda nada.</li>') + '</ul>' + custo + '<div style="margin-top:4px">Menor saldo no período: real <b>' + R$(minR) + '</b> · simulação <b>' + R$(minS) + '</b>. No fim de 12 meses: real <b>' + R$(fimA) + '</b> · simulação <b>' + R$(fimB) + '</b>.</div></div>'
       + tabela([{ t: 'Mês' }, { t: 'Saldo no fim do mês — REAL', r: 1 }, { t: 'Saldo no fim do mês — SIMULAÇÃO', r: 1 }, { t: 'Diferença', r: 1 }], lin, '', 1);
   }
-  const bannerSim = () => { if (!ehSim(ST.pf)) return ''; const s = simDeId(ST.pf); if (!s) return ''; return '<div style="border:2px dashed #f59e0b;background:rgba(245,158,11,.12);border-radius:10px;padding:9px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:12.5px"><b>🧪 SIMULAÇÃO</b> — cópia dos dados reais. <b>Nada aqui muda o real</b> até você aprovar.</div>' + B('➕ Parcelar fatura', 'kcbmPf.simParcelarForm()', 'bp') + B('📊 Comparar com o real', "kcbmPf.simComparar('" + s.id + "')") + B('PDF', "kcbmPf.simPdf('" + s.id + "')", 'bo', 'PDF da simulação: o que ela muda e o saldo mês a mês, real × simulação') + B('✅ Aprovar no real', 'kcbmPf.simAprovar()', 'bo') + B('🗑 Descartar', "kcbmPf.simDescartar('" + s.id + "')", 'bo') + '</div>'; };
+  const bannerSim = () => { if (!ehSim(ST.pf)) return ''; const s = simDeId(ST.pf); if (!s) return ''; return '<div style="border:2px dashed #f59e0b;background:rgba(245,158,11,.12);border-radius:10px;padding:9px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px;font-size:12.5px"><b>🧪 SIMULAÇÃO</b> — cópia dos dados reais. <b>Nada aqui muda o real</b> até você aprovar.</div>' + B('➕ Parcelar fatura', 'kcbmPf.simParcelarForm()', 'bp') + B('➕ Empréstimo', 'kcbmPf.simEmprestimoForm()', 'bo') + B('📊 Comparar com o real', "kcbmPf.simComparar('" + s.id + "')") + B('PDF', "kcbmPf.simPdf('" + s.id + "')", 'bo', 'PDF da simulação: o que ela muda e o saldo mês a mês, real × simulação') + B('✅ Aprovar no real', 'kcbmPf.simAprovar()', 'bo') + B('🗑 Descartar', "kcbmPf.simDescartar('" + s.id + "')", 'bo') + '</div>'; };
   const fechaModal = () => { const m = document.getElementById('kpfModal'); if (m) m.remove(); };
 
   const K = {
@@ -1316,6 +1329,15 @@
       w.document.open(); w.document.write(doc.replace('</body>', '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body>')); w.document.close();
     },
     simDescartar(sid) { const s = lerSims().find(x => x.id === sid); if (!s) return; if (!confirm('Descartar a simulação "' + s.nome + '"? O real não muda.')) return; gravarSims(lerSims().map(x => x.id === sid ? Object.assign({}, x, { descartada: true }) : x)); fechaModal(); if (ST.pf === 'sim_' + sid) ST.pf = null; render(); },
+    simEmprestimoForm() {
+      if (!ehSim(ST.pf)) return; const h = hoje();
+      modal('Empréstimo (simulação)', campo('Quem empresta (ex.: Cartão Mais)', inp('kpfEmNome', 'Cartão Mais', 'text', 'maxlength="80"')) + campo('Valor que entra (R$)', inp('kpfEmVal', '', 'text', 'inputmode="decimal"')) + campo('Data em que o dinheiro entra', inp('kpfEmData', h, 'date')) + campo('Nº de parcelas', inp('kpfEmN', '6', 'number', 'min="1" max="120"')) + campo('Valor de cada parcela (R$)', inp('kpfEmPar', '', 'text', 'inputmode="decimal"'), 'Use o valor que a simulação do banco mostra.') + campo('Primeiro vencimento', inp('kpfEmV1', '', 'date'), 'As próximas vencem no mesmo dia, mês a mês.'), mm => {
+        const o = { id: uid(), tipo: 'emprestimo', fornecedor: (val(mm, 'kpfEmNome') || '').trim() || 'Empréstimo', valor: num(val(mm, 'kpfEmVal')), data: val(mm, 'kpfEmData'), n: Math.floor(num(val(mm, 'kpfEmN'))), parcela: num(val(mm, 'kpfEmPar')), primeiroVenc: val(mm, 'kpfEmV1'), criado: Date.now() };
+        const d2 = dadosAtual(), r = aplicarEmprestimo(d2, o); if (r.erro) { root.toast(r.erro, 'err'); return false; }
+        gravarDados(ST.pf, d2); const s = simDeId(ST.pf); gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).concat([o]) }) : x));
+        render(); setTimeout(() => K.simComparar(s.id), 50);
+      }, 'Aplicar na simulação', 520);
+    },
     simParcelarForm() {
       if (!ehSim(ST.pf)) return; const d = dadosAtual(), fats = faturasAbertasSim(d);
       if (!fats.length) { root.toast('Não há fatura em aberto para parcelar.', 'err'); return; }
@@ -1335,7 +1357,7 @@
       if (!ops.length) { root.toast('Esta simulação não tem mudanças novas para aprovar.', 'err'); return; }
       const real = lerDados(s.pfId);
       modal('✅ Aprovar no real', '<div style="font-size:13px;margin-bottom:8px">Isto vai <b>mudar os dados reais</b> de <b>' + E((lerLista().find(x => x.id === s.pfId) || {}).nome || '') + '</b>:</div><ul style="margin:0 0 8px 18px;font-size:12.5px">' + ops.map(o => '<li>' + E(textoOp(o, real)) + '</li>').join('') + '</ul><div style="font-size:12px;color:var(--slate)">Antes de aplicar, o app guarda uma cópia de segurança dos dados reais. Se a fatura já mudou desde a simulação, nada é aplicado.</div>', mm => {
-        const teste = clonar(real); for (const o of ops) { const r = aplicarParcelarFatura(teste, o); if (r.erro) { root.toast('Não apliquei: ' + r.erro, 'err'); return false; } }
+        const teste = clonar(real); for (const o of ops) { const r = aplicarOp(teste, o); if (r.erro) { root.toast('Não apliquei: ' + r.erro, 'err'); return false; } }
         gravarChave('kcbm_pf_bkp_aprov_' + s.pfId + '_' + Date.now(), clonar(real));
         gravarDados(s.pfId, teste);
         gravarSims(lerSims().map(x => x.id === s.id ? Object.assign({}, x, { ops: (x.ops || []).map(o => Object.assign({}, o, { aprovada: true, aprovadaEm: Date.now() })) }) : x));
