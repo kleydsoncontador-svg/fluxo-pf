@@ -62,7 +62,7 @@
     const legal = monta(Math.max(0, trib - dedLegais), dedLegais);
     const simpDed = r2(Math.min(trib * P.simpPct, P.simpTeto));
     const simp = monta(Math.max(0, trib - simpDed), simpDed);
-    const melhor = legal.devido <= simp.devido ? 'legal' : 'simplificada';
+    const melhor = legal.devido <= simp.devido ? 'legal' : 'simp';
     // IRPF mínimo (a partir do ano-calendário 2026)
     const isentos = sum(D.isentos, 'valor'), exclusiva = sum(D.exclusiva, 'valor');
     const rendaTotal = r2(trib + isentos + exclusiva);
@@ -136,7 +136,7 @@
   function painelResumo(D, c, completo) {
     const linha = (rot, v, forte) => '<tr' + (forte ? ' style="font-weight:700"' : '') + '><td>' + rot + '</td><td style="text-align:right">' + fmt(v) + '</td></tr>';
     const bloco = (tit, o, ativa) => '<div style="flex:1;min-width:300px;border:1px solid ' + (ativa ? 'var(--teal,#14b8a6)' : 'var(--border,#1e293b)') + ';border-radius:10px;padding:12px"><div style="font-weight:700;margin-bottom:6px">' + tit + (ativa ? ' <span style="font-size:11px;color:var(--teal,#14b8a6)">— mais vantajosa</span>' : '') + '</div><table class="data" style="width:100%"><tbody>' + linha('Rendimentos tributáveis', c.trib) + linha('Deduções', o.ded) + linha('Base de cálculo do imposto', o.base, 1) + linha('Imposto pela tabela progressiva', o.bruto) + (c.P.lei15270 ? linha('Redução da Lei 15.270/2025', o.reducao) : '') + linha('Imposto devido', o.devido, 1) + linha('Alíquota efetiva (%)', o.aliq) + linha('Total do imposto pago', c.pago) + '<tr style="font-weight:700;font-size:15px"><td>' + (o.saldo < 0 ? 'IMPOSTO A RESTITUIR' : 'SALDO DE IMPOSTO A PAGAR') + '</td><td style="text-align:right;color:' + (o.saldo < 0 ? '#16a34a' : '#dc2626') + '">' + fmt(Math.abs(o.saldo)) + '</td></tr></tbody></table></div>';
-    let h = '<div style="display:flex;gap:14px;flex-wrap:wrap">' + bloco('Declaração com deduções legais', c.legal, c.melhor === 'legal') + bloco('Declaração simplificada (desconto de 20%, limite R$ ' + fmt(c.P.simpTeto) + ')', c.simp, c.melhor === 'simplificada') + '</div>';
+    let h = '<div style="display:flex;gap:14px;flex-wrap:wrap">' + bloco('Declaração com deduções legais', c.legal, c.melhor === 'legal') + bloco('Declaração simplificada (desconto de 20%, limite R$ ' + fmt(c.P.simpTeto) + ')', c.simp, c.melhor === 'simp') + '</div>';
     if (completo) {
       h += '<div style="font-size:13px;font-weight:700;margin:16px 0 6px">Deduções legais — detalhe</div><table class="data" style="max-width:640px"><tbody>' + linha('Contribuição à previdência oficial', c.prevOf) + linha('Previdência complementar (até 12% da renda)', c.previdCompl) + linha('Dependentes (' + c.nDep + ' × ' + fmt(c.P.dep) + ')', c.dependentes) + linha('Despesas com instrução (limite ' + fmt(c.P.instr) + ' por pessoa)', c.instrucao) + linha('Despesas médicas', c.medicas) + linha('Pensão alimentícia judicial', c.pensao) + linha('Livro caixa', c.livro) + linha('TOTAL DE DEDUÇÕES', c.dedLegais, 1) + '</tbody></table>';
       h += '<div style="font-size:13px;font-weight:700;margin:16px 0 6px">Outras informações</div><table class="data" style="max-width:640px"><tbody>' + linha('Rendimentos isentos e não tributáveis', c.isentos) + linha('Rendimentos sujeitos à tributação exclusiva/definitiva', c.exclusiva) + linha('Bens e direitos em 31/12 do ano anterior', c.bensAnt) + linha('Bens e direitos em 31/12 do ano', c.bensAtual) + '</tbody></table>';
