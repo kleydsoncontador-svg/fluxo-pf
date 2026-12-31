@@ -171,6 +171,7 @@
       + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button><button class="btn bo bsm" onclick="IrpfDecl.puxarSocios()" title="Traz para a lista os sócios cadastrados nas empresas">Puxar sócios das empresas</button>' + '<button class="btn bo bsm" onclick="IrpfDecl.puxarEmpresas()" title="Preenche, para esta pessoa, as empresas em que ela é sócia: participação em Bens e Direitos e lucros/dividendos recebidos (isentos)">Puxar dados das empresas</button>')
       + '<select class="si" style="width:auto" onchange="IrpfDecl.ano(this.value)"><option value="2025"' + (ST.ac === '2025' ? ' selected' : '') + '>Ano-calendário 2025 · exercício 2026 (oficial)</option><option value="2026"' + (ST.ac === '2026' ? ' selected' : '') + '>Ano-calendário 2026 · exercício 2027 (simulação — nova lei)</option></select>'
       + '<button class="btn bo bsm" onclick="IrpfDecl.importar()" title="Carrega os dados desta declaração de um arquivo .json">Importar dados</button><button class="btn bo bsm" onclick="IrpfDecl.exportar()" title="Baixa uma cópia dos dados desta declaração">Exportar</button>'
+      + '<button class="btn bo bsm" onclick="IrpfDecl.pdf()" title="Gera o PDF desta declaração no modelo da Receita">PDF</button>'
       + (ST.ac === '2026' ? '<button class="btn bo bsm" onclick="IrpfDecl.copiar2025()" title="Substitui os dados de 2026 pelos de 2025 para você refazer a simulação">Copiar dados de 2025</button>' : '') + '</div>'
       + '<div style="display:grid;grid-template-columns:260px 1fr;gap:16px;align-items:start"><div style="border:1px solid var(--border,#1e293b);border-radius:10px;padding:8px;position:sticky;top:8px"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--slate);padding:4px 10px">Fichas da Declaração</div>' + menu
       + '<div style="border-top:1px solid var(--border,#1e293b);margin-top:8px;padding:10px"><div style="font-size:11px;color:var(--slate)">Opção pela tributação</div><div style="font-size:12px;margin:3px 0">' + (c.melhor === 'legal' ? 'Por deduções legais' : 'Simplificada') + '</div><div style="font-size:11px;color:var(--slate)">' + (m.saldo < 0 ? 'Imposto a restituir' : 'Imposto a pagar') + '</div><div style="font-size:17px;font-weight:700;color:' + (m.saldo < 0 ? '#16a34a' : '#dc2626') + '">' + R(Math.abs(m.saldo)) + '</div><div style="font-size:11px;color:var(--slate)">Alíquota efetiva: ' + fmt(m.aliq) + '%</div></div></div>'
@@ -204,6 +205,80 @@
         resumo.push(e.nome + ': ' + fmt(pctMes) + '% · dividendos ' + fmt(div));
       });
       grava(D); alert('Puxei ' + ach.length + ' empresa(s):\n' + resumo.join('\n') + '\n\nConfira os valores: o valor da participação em Bens e Direitos você informa.'); rr(); },
+    pdf: async () => {
+      try {
+        if (!root.jspdf || !root.jspdf.jsPDF) { await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('não consegui carregar a biblioteca de PDF')); document.head.appendChild(sc); }); }
+        const D = D_(), ac = ST.ac, c = calcular(D, ac), P = c.P, I = D.ident || {};
+        let selo = null; try { const r = await fetch('jjr-timbre.png?v=3'); if (r.ok) { const b = await r.blob(); selo = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } } catch (e) {}
+        const doc = new root.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), L = 12, RX = 198, F = v => fmt(v), TOP = 35;
+        const nome = String(I.nome || '').toUpperCase(), cpf = I.cpf || '', marca = ac === '2026' ? 'SIMULAÇÃO' : 'CONFERÊNCIA JJR';
+        let y = TOP;
+        const cab = () => {
+          doc.setTextColor(232); doc.setFont('helvetica', 'bold'); doc.setFontSize(54); doc.text(marca, 105, 175, { angle: 55, align: 'center' });
+          if (selo) { try { const ip = doc.getImageProperties(selo), h = 12, w = h * ip.width / ip.height; doc.addImage(selo, 'PNG', L, 2.5, w, h); } catch (e) {} }
+          doc.setTextColor(0); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
+          doc.text('NOME:  ' + nome, L, 21); doc.text('CPF:  ' + cpf, L, 26.5); doc.text('DECLARAÇÃO DE AJUSTE ANUAL', L, 32);
+          doc.text('IMPOSTO SOBRE A RENDA - PESSOA FÍSICA', 105, 26.5); doc.text('EXERCÍCIO ' + P.exercicio, 105, 32); doc.text('ANO-CALENDÁRIO ' + ac, RX, 32, { align: 'right' });
+          doc.setLineWidth(0.6); doc.line(L, 16.5, RX, 16.5); doc.line(L, 34, RX, 34); doc.setLineWidth(0.2); y = TOP + 8;
+        };
+        const nova = () => { doc.addPage(); cab(); };
+        const need = h => { if (y + h > 280) nova(); };
+        const sec = (t, dir) => { need(14); y += 3; doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.text(t, L, y); if (dir) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(dir, RX, y, { align: 'right' }); } y += 1.6; doc.setLineWidth(0.4); doc.line(L, y, RX, y); doc.setLineWidth(0.2); y += 4.2; };
+        const sem = () => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text('Sem Informações', L, y); y += 5; };
+        const txt = (t, x, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); const ls = doc.splitTextToSize(String(t == null ? '' : t), w); doc.text(ls, x, y); return ls.length; };
+        // tabela simples: cols [{t, w, r}], rows = arrays
+        const tab = (cols, rows, tot) => {
+          const xs = []; let x = L; cols.forEach(cc => { xs.push(x); x += cc.w; });
+          const linha = (vals, neg) => { doc.setFont('helvetica', neg ? 'bold' : 'normal'); doc.setFontSize(7.8); const ls = vals.map((v, i) => doc.splitTextToSize(String(v == null ? '' : v), cols[i].w - 2)), n = Math.max(1, ...ls.map(q => q.length)); need(n * 3.6 + 2); ls.forEach((q, i) => doc.text(q, cols[i].r ? xs[i] + cols[i].w - 1 : xs[i], y, cols[i].r ? { align: 'right' } : undefined)); y += n * 3.6 + 1.2; };
+          linha(cols.map(cc => cc.t), true); doc.setLineWidth(0.15); doc.line(L, y - 3, RX, y - 3); doc.setLineWidth(0.2);
+          rows.forEach(r => linha(r)); if (tot) { doc.line(L, y - 3, RX, y - 3); linha(tot, true); } y += 1;
+        };
+        const nomeQ = x => x.benef === 'dep' ? 'Dependente' : 'Titular';
+        cab();
+        // ----- identificação
+        sec('IDENTIFICAÇÃO DO CONTRIBUINTE');
+        const kv = (k, v, x0, off) => { need(5); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(k, x0 || L, y); doc.text(String(v || ''), (x0 || L) + (off || 46), y); };
+        kv('Nome:', I.nome ? String(I.nome).toUpperCase() : ''); kv('CPF:', cpf, 130, 12); y += 5; kv('Data de Nascimento:', I.nasc); y += 5; kv('Possui cônjuge ou companheiro(a)?', I.conjuge || 'Não'); y += 5;
+        kv('Endereço:', I.endereco); y += 5; kv('E-mail:', I.email); y += 5; kv('Natureza da Ocupação:', I.natureza); y += 5; kv('Ocupação Principal:', I.ocupacao); y += 7;
+        sec('DEPENDENTES'); if (!(D.dependentes || []).length) sem(); else tab([{ t: 'NOME', w: 90 }, { t: 'CPF', w: 34 }, { t: 'NASCIMENTO', w: 30 }, { t: 'PARENTESCO', w: 32 }], D.dependentes.map(x => [x.nome, x.cpf, x.nasc, x.parentesco]));
+        sec('ALIMENTANDOS'); if (!(D.alimentandos || []).length) sem(); else { need(16); const n = txt('Os pagamentos de pensão alimentícia ou de despesas com instrução ou médicas em favor dos alimentandos devem ser em razão de decisão judicial, acordo homologado judicialmente ou escritura pública a que se refere o art. 733 da Lei nº 13.105, de 16 de março de 2015 - Código de Processo Civil.', L, RX - L); y += n * 3.6 + 2; tab([{ t: 'NOME', w: 70 }, { t: 'CPF', w: 32 }, { t: 'NASCIMENTO', w: 28 }, { t: 'INFORMAÇÕES DA DECISÃO', w: 56 }], D.alimentandos.map(x => [x.nome, x.cpf, x.nasc, x.decisao])); }
+        // ----- rendimentos
+        const soma = (l, k) => r2((l || []).reduce((a, x) => a + cents(num(x[k])), 0) / 100);
+        const pj = b => (D.rendPJ || []).filter(x => (b === 'dep') === (x.benef === 'dep')), pf = b => (D.rendPF || []).filter(x => (b === 'dep') === (x.benef === 'dep'));
+        const colPJ = [{ t: 'NOME DA FONTE PAGADORA', w: 62 }, { t: 'REND. RECEBIDOS DE PES. JURÍDICA', w: 28, r: 1 }, { t: 'CONTR. PREVID. OFICIAL', w: 24, r: 1 }, { t: 'IMPOSTO RETIDO NA FONTE', w: 24, r: 1 }, { t: '13º SALÁRIO', w: 24, r: 1 }, { t: 'IRRF SOBRE 13º', w: 24, r: 1 }];
+        const rowPJ = x => [x.fonte + '\nCNPJ/CPF: ' + x.cnpj, F(num(x.rend)), F(num(x.prev)), F(num(x.irrf)), F(num(x.decimo)), F(num(x.irrf13))];
+        ['titular', 'dep'].forEach(b => { sec('RENDIMENTOS TRIBUTÁVEIS RECEBIDOS DE PESSOA JURÍDICA PELO' + (b === 'dep' ? 'S DEPENDENTES' : ' TITULAR'), '(Valores em Reais)'); const l = pj(b); if (!l.length) sem(); else tab(colPJ, l.map(rowPJ), ['TOTAL', F(soma(l, 'rend')), F(soma(l, 'prev')), F(soma(l, 'irrf')), F(soma(l, 'decimo')), F(soma(l, 'irrf13'))]); });
+        ['titular', 'dep'].forEach(b => { sec('RENDIMENTOS TRIBUTÁVEIS RECEBIDOS DE PESSOA FÍSICA E DO EXTERIOR PELO' + (b === 'dep' ? 'S DEPENDENTES' : ' TITULAR'), '(Valores em Reais)'); const l = pf(b); if (!l.length) sem(); else tab([{ t: 'NOME / ORIGEM', w: 80 }, { t: 'CPF/CNPJ', w: 34 }, { t: 'RENDIMENTO', w: 26, r: 1 }, { t: 'PREV./LIVRO CAIXA', w: 26, r: 1 }, { t: 'IMPOSTO PAGO', w: 20, r: 1 }], l.map(x => [x.fonte, x.cnpj, F(num(x.rend)), F(num(x.prev)), F(num(x.irrf))]), ['TOTAL', '', F(soma(l, 'rend')), F(soma(l, 'prev')), F(soma(l, 'irrf'))]); });
+        const nomeCod = (lista, cod) => (lista.find(o => o[0] === cod) || [cod, cod])[1];
+        sec('RENDIMENTOS ISENTOS E NÃO TRIBUTÁVEIS', '(Valores em Reais)'); if (!(D.isentos || []).length) sem(); else tab([{ t: 'TIPO', w: 52 }, { t: 'BENEFICIÁRIO', w: 22 }, { t: 'FONTE PAGADORA', w: 48 }, { t: 'VALOR', w: 20, r: 1 }, { t: 'DESCRIÇÃO', w: 44 }], D.isentos.map(x => [nomeCod(COD_ISENTO, x.cod), nomeQ(x), (x.fonte || '') + (x.cnpj ? '\n' + x.cnpj : ''), F(num(x.valor)), x.desc || '']), ['TOTAL', '', '', F(soma(D.isentos, 'valor')), '']);
+        sec('RENDIMENTOS SUJEITOS À TRIBUTAÇÃO EXCLUSIVA / DEFINITIVA', '(Valores em Reais)'); if (!(D.exclusiva || []).length) sem(); else tab([{ t: 'TIPO', w: 76 }, { t: 'BENEFICIÁRIO', w: 24 }, { t: 'FONTE PAGADORA', w: 64 }, { t: 'VALOR', w: 22, r: 1 }], D.exclusiva.map(x => [nomeCod(COD_EXCL, x.cod), nomeQ(x), (x.fonte || '') + (x.cnpj ? '\n' + x.cnpj : ''), F(num(x.valor))]), ['TOTAL', '', '', F(soma(D.exclusiva, 'valor'))]);
+        sec('PAGAMENTOS EFETUADOS', '(Valores em Reais)'); if (!(D.pagamentos || []).length) sem(); else tab([{ t: 'CÓDIGO / BENEFICIÁRIO', w: 84 }, { t: 'CPF/CNPJ', w: 34 }, { t: 'PAGO POR', w: 30 }, { t: 'VALOR PAGO', w: 22, r: 1 }, { t: 'NÃO DEDUT.', w: 16, r: 1 }], D.pagamentos.map(x => [nomeCod(COD_PAG, x.cod) + '\n' + (x.nome || '') + (x.desc ? ' - ' + x.desc : ''), x.doc, x.quem || 'titular', F(num(x.valor)), F(num(x.naoDed))]), ['TOTAL', '', '', F(soma(D.pagamentos, 'valor')), F(soma(D.pagamentos, 'naoDed'))]);
+        sec('DOAÇÕES EFETUADAS', '(Valores em Reais)'); if (!(D.doacoes || []).length) sem(); else tab([{ t: 'BENEFICIÁRIO', w: 110 }, { t: 'CNPJ', w: 46 }, { t: 'VALOR', w: 30, r: 1 }], D.doacoes.map(x => [x.nome, x.doc, F(num(x.valor))]), ['TOTAL', '', F(soma(D.doacoes, 'valor'))]);
+        sec('BENS E DIREITOS', '(Valores em Reais)'); if (!(D.bens || []).length) sem(); else tab([{ t: 'GRUPO / CÓDIGO / DISCRIMINAÇÃO', w: 108 }, { t: 'CNPJ/CPF', w: 30 }, { t: 'SITUAÇÃO EM 31/12/' + (Number(ac) - 1), w: 24, r: 1 }, { t: 'SITUAÇÃO EM 31/12/' + ac, w: 24, r: 1 }], D.bens.map(x => [nomeCod(GRUPOS_BEM, x.grupo) + ' · ' + (x.cod || '') + '\n' + (x.disc || ''), x.cnpj, F(num(x.anterior)), F(num(x.atual))]), ['TOTAL', '', F(soma(D.bens, 'anterior')), F(soma(D.bens, 'atual'))]);
+        sec('DÍVIDAS E ÔNUS REAIS', '(Valores em Reais)'); if (!(D.dividas || []).length) sem(); else tab([{ t: 'CÓDIGO / DISCRIMINAÇÃO', w: 126 }, { t: 'SITUAÇÃO EM 31/12/' + (Number(ac) - 1), w: 30, r: 1 }, { t: 'SITUAÇÃO EM 31/12/' + ac, w: 30, r: 1 }], D.dividas.map(x => [(x.cod || '') + ' ' + (x.disc || ''), F(num(x.anterior)), F(num(x.atual))]), ['TOTAL', F(soma(D.dividas, 'anterior')), F(soma(D.dividas, 'atual'))]);
+        // ----- resumo (uma página por forma de tributação)
+        const resumo = (tit, o) => {
+          nova(); doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.text('RESUMO', L, y); doc.text(tit, 60, y); y += 6;
+          const t1 = s => { need(8); y += 2; doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text(s, L, y); y += 5; };
+          const ln = (k, v, xv, xl, forte) => { need(5); doc.setFont('helvetica', forte ? 'bold' : 'normal'); doc.setFontSize(8); const ls = doc.splitTextToSize(k, (xv || RX) - (xl || L + 3) - 14); doc.text(ls, xl || L + 3, y); doc.text(F(v), xv || RX, y, { align: 'right' }); y += ls.length * 3.8 + 0.8; };
+          t1('RENDIMENTOS TRIBUTÁVEIS'); ln('Recebidos de Pessoa Jurídica pelo titular', c.tribPJt); ln('Recebidos de Pessoa Jurídica pelos dependentes', c.tribPJd); ln('Recebidos de Pessoa Física/Exterior', c.tribPF); ln('TOTAL', c.trib, 0, 0, true);
+          t1('DEDUÇÕES'); if (o === c.legal) { ln('Contribuição à previdência oficial', c.prevOf); ln('Contribuição à previdência complementar', c.previdCompl); ln('Dependentes', c.dependentes); ln('Despesas com instrução', c.instrucao); ln('Despesas médicas', c.medicas); ln('Pensão alimentícia judicial', c.pensao); ln('Livro caixa', c.livro); } else ln('Desconto simplificado (20%, limite R$ ' + F(P.simpTeto) + ')', o.ded);
+          ln('TOTAL', o.ded, 0, 0, true);
+          t1('IMPOSTO DEVIDO'); ln('Base de cálculo do imposto', o.base, 110); ln('Imposto pela tabela progressiva', o.bruto, 110); if (P.lei15270) ln('Redução da Lei 15.270/2025', o.reducao, 110); ln('Imposto devido', o.devido, 110, 0, true); ln('Alíquota efetiva (%)', o.aliq, 110);
+          t1('IMPOSTO PAGO'); ln('Imposto retido na fonte do titular', c.retTit, 110); ln('Imposto retido na fonte dos dependentes', c.retDep, 110); ln('Carnê-Leão e demais', r2(c.pago - c.retTit - c.retDep), 110); ln('Total do imposto pago', c.pago, 110, 0, true);
+          need(14); y += 3; doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text(o.saldo < 0 ? 'IMPOSTO A RESTITUIR' : 'SALDO DE IMPOSTO A PAGAR', L, y); doc.text(F(Math.abs(o.saldo)), RX, y, { align: 'right' }); y += 6;
+        };
+        resumo('TRIBUTAÇÃO UTILIZANDO AS DEDUÇÕES LEGAIS', c.legal); resumo('TRIBUTAÇÃO UTILIZANDO O DESCONTO SIMPLIFICADO', c.simp);
+        if (c.irpfm) { need(14); y += 4; doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('IRPF MÍNIMO (Lei 15.270/2025): alíquota ' + F(c.irpfm.aliquota * 100) + '% · devido mínimo ' + F(c.irpfm.devidoMinimo) + ' · adicional a pagar ' + F(c.irpfm.adicional), L, y); }
+        // ----- marca d'água e rodapé em todas as páginas
+        const n = doc.getNumberOfPages(), agora = new Date().toLocaleString('pt-BR');
+        for (let i = 1; i <= n; i++) {
+          doc.setPage(i); doc.setTextColor(0); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
+          doc.text(ac === '2026' ? 'Simulação com a Lei 15.270/2025 - sem valor fiscal' : 'Conferência JJR - não é a declaração entregue', L, 289); doc.text('Página ' + i + ' de ' + n, 105, 289, { align: 'center' }); doc.text('Gerado em ' + agora, RX, 289, { align: 'right' });
+        }
+        doc.save('IRPF_' + (nome || 'declaracao').replace(/[^A-Z0-9]+/g, '_').slice(0, 40) + '_AC' + ac + '.pdf');
+      } catch (e) { console.error(e); alert('Não consegui gerar o PDF: ' + e.message); }
+    },
     novaPessoa: () => { const n = prompt('Nome da pessoa:'); if (!n || !n.trim()) return; const l = getPes().slice(), id = uid(); l.push({ id, nome: n.trim(), cpf: '' }); S.s('irpf_pessoas', l); ST.pes = id; rr(); },
     ficha: f => { ST.ficha = f; rr(); }, pessoa: id => { ST.pes = id; rr(); }, ano: a => { ST.ac = a; rr(); },
     add: f => { const D = D_(); (D[f] = D[f] || []).push(DEF[f].novo()); grava(D); rr(); },
