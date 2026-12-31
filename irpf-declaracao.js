@@ -161,14 +161,14 @@
     el = el || document.getElementById(ST.rootId); if (!el) return;
     if (!ST.semGate && !ehDono()) { el.innerHTML = '<div style="padding:24px;color:var(--slate)">🔒 Esta tela é restrita: só o usuário Kleydson pode ver.</div>'; return; }
     const pes = getPes();
-    if (!pes.length) { el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '') + '<div class="ptitle">Declaração de Ajuste Anual — IRPF</div><div style="color:var(--slate);margin:10px 0">Nenhuma pessoa cadastrada. <button class="btn bp bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button></div>'; return; }
+    if (!pes.length) { el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '') + '<div class="ptitle">Declaração de Ajuste Anual — IRPF</div><div style="color:var(--slate);margin:10px 0">Nenhuma pessoa cadastrada. <button class="btn bp bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button> <button class="btn bo bsm" onclick="IrpfDecl.puxarSocios()">Puxar sócios das empresas</button></div>'; return; }
     if (!pes.find(p => p.id === ST.pes)) ST.pes = pes[0].id;
     const P = PARAMS[ST.ac], D = D_(), c = calcular(D, ST.ac);
     const menu = FICHAS.map(f => '<div onclick="IrpfDecl.ficha(\'' + f[0] + '\')" style="padding:7px 10px;border-radius:7px;cursor:pointer;font-size:12.5px;' + (ST.ficha === f[0] ? 'background:var(--teal,#14b8a6);color:#04211d;font-weight:700' : '') + '">' + f[1] + '</div>').join('');
     const m = c[c.melhor];
     el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '')
       + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="ptitle" style="margin-bottom:0">Declaração de Ajuste Anual — IRPF ' + P.exercicio + '</div>'
-      + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button>')
+      + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button><button class="btn bo bsm" onclick="IrpfDecl.puxarSocios()" title="Traz para a lista os sócios cadastrados nas empresas">Puxar sócios das empresas</button>')
       + '<select class="si" style="width:auto" onchange="IrpfDecl.ano(this.value)"><option value="2025"' + (ST.ac === '2025' ? ' selected' : '') + '>Ano-calendário 2025 · exercício 2026 (oficial)</option><option value="2026"' + (ST.ac === '2026' ? ' selected' : '') + '>Ano-calendário 2026 · exercício 2027 (simulação — nova lei)</option></select>'
       + '<button class="btn bo bsm" onclick="IrpfDecl.importar()" title="Carrega os dados desta declaração de um arquivo .json">Importar dados</button><button class="btn bo bsm" onclick="IrpfDecl.exportar()" title="Baixa uma cópia dos dados desta declaração">Exportar</button>'
       + (ST.ac === '2026' ? '<button class="btn bo bsm" onclick="IrpfDecl.copiar2025()" title="Substitui os dados de 2026 pelos de 2025 para você refazer a simulação">Copiar dados de 2025</button>' : '') + '</div>'
@@ -180,6 +180,13 @@
   const rr = () => render();
   const API = {
     render, abrir: () => rr(), calcular, PARAMS,
+    puxarSocios: () => {
+      const dig = v => String(v || '').replace(/\D/g, ''), nm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const l = getPes().slice(), tem = {}; l.forEach(p => { if (dig(p.cpf)) tem[dig(p.cpf)] = 1; tem['n' + nm(p.nome)] = 1; });
+      let novos = 0; (S.emps() || []).forEach(e => { let soc = []; try { soc = root.lucSocGet(e.eid) || []; } catch (x) {} soc.forEach(s => {
+        const n = nm(s.nome), d = dig(s.doc); if (!n || n.indexOf('kleydson') >= 0 || n === 'maria sebastiana de brito') return;
+        if ((d && tem[d]) || tem['n' + n]) return; if (d) tem[d] = 1; tem['n' + n] = 1; l.push({ id: uid(), nome: s.nome, cpf: s.doc || '' }); novos++; }); });
+      S.s('irpf_pessoas', l); alert(novos ? novos + ' sócio(s) das empresas adicionado(s).' : 'Nenhum sócio novo: todos já estão na lista.'); rr(); },
     novaPessoa: () => { const n = prompt('Nome da pessoa:'); if (!n || !n.trim()) return; const l = getPes().slice(), id = uid(); l.push({ id, nome: n.trim(), cpf: '' }); S.s('irpf_pessoas', l); ST.pes = id; rr(); },
     ficha: f => { ST.ficha = f; rr(); }, pessoa: id => { ST.pes = id; rr(); }, ano: a => { ST.ac = a; rr(); },
     add: f => { const D = D_(); (D[f] = D[f] || []).push(DEF[f].novo()); grava(D); rr(); },
