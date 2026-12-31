@@ -160,15 +160,16 @@
     if (opts) { ST.fixa = opts.fixa || null; ST.rootId = opts.rootId || ST.rootId; ST.semGate = !!opts.semGate; ST.semBarra = !!opts.semBarra; if (ST.fixa) ST.pes = ST.fixa.id; }
     el = el || document.getElementById(ST.rootId); if (!el) return;
     if (!ST.semGate && !ehDono()) { el.innerHTML = '<div style="padding:24px;color:var(--slate)">🔒 Esta tela é restrita: só o usuário Kleydson pode ver.</div>'; return; }
+    if (!ST.fixa && typeof S.emps === 'function') { try { if (!ST.sociosOk) { ST.sociosOk = 1; API.puxarSocios(true); } const pk = ST.pes + '|' + ST.ac, agora = Date.now(); ST.sinc = ST.sinc || {}; if (ST.pes && (!ST.sinc[pk] || agora - ST.sinc[pk] > 120000)) { ST.sinc[pk] = agora; API.puxarEmpresas(true); } } catch (e) { console.warn(e); } }
     const pes = getPes();
-    if (!pes.length) { el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '') + '<div class="ptitle">Declaração de Ajuste Anual — IRPF</div><div style="color:var(--slate);margin:10px 0">Nenhuma pessoa cadastrada. <button class="btn bp bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button> <button class="btn bo bsm" onclick="IrpfDecl.puxarSocios()">Puxar sócios das empresas</button></div>'; return; }
+    if (!pes.length) { el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '') + '<div class="ptitle">Declaração de Ajuste Anual — IRPF</div><div style="color:var(--slate);margin:10px 0">Nenhuma pessoa cadastrada. <button class="btn bp bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button></div>'; return; }
     if (!pes.find(p => p.id === ST.pes)) ST.pes = pes[0].id;
     const P = PARAMS[ST.ac], D = D_(), c = calcular(D, ST.ac);
     const menu = FICHAS.map(f => '<div onclick="IrpfDecl.ficha(\'' + f[0] + '\')" style="padding:7px 10px;border-radius:7px;cursor:pointer;font-size:12.5px;' + (ST.ficha === f[0] ? 'background:var(--teal,#14b8a6);color:#04211d;font-weight:700' : '') + '">' + f[1] + '</div>').join('');
     const m = c[c.melhor];
     el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '')
       + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="ptitle" style="margin-bottom:0">Declaração de Ajuste Anual — IRPF ' + P.exercicio + '</div>'
-      + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button><button class="btn bo bsm" onclick="IrpfDecl.puxarSocios()" title="Traz para a lista os sócios cadastrados nas empresas">Puxar sócios das empresas</button>' + '<button class="btn bo bsm" onclick="IrpfDecl.puxarEmpresas()" title="Preenche, para esta pessoa, as empresas em que ela é sócia: participação em Bens e Direitos e lucros/dividendos recebidos (isentos)">Puxar dados das empresas</button>')
+      + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button>')
       + '<select class="si" style="width:auto" onchange="IrpfDecl.ano(this.value)"><option value="2025"' + (ST.ac === '2025' ? ' selected' : '') + '>Ano-calendário 2025 · exercício 2026 (oficial)</option><option value="2026"' + (ST.ac === '2026' ? ' selected' : '') + '>Ano-calendário 2026 · exercício 2027 (simulação — nova lei)</option></select>'
       + '<button class="btn bo bsm" onclick="IrpfDecl.importar()" title="Carrega os dados desta declaração de um arquivo .json">Importar dados</button><button class="btn bo bsm" onclick="IrpfDecl.exportar()" title="Baixa uma cópia dos dados desta declaração">Exportar</button>'
       + '<button class="btn bo bsm" onclick="IrpfDecl.pdf()" title="Gera o PDF desta declaração no modelo da Receita">PDF</button>'
@@ -181,34 +182,35 @@
   const rr = () => render();
   const API = {
     render, abrir: () => rr(), calcular, PARAMS,
-    puxarSocios: () => {
+    puxarSocios: (calado) => {
       const dig = v => String(v || '').replace(/\D/g, ''), nm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
       const l = getPes().slice(), tem = {}; l.forEach(p => { if (dig(p.cpf)) tem[dig(p.cpf)] = 1; tem['n' + nm(p.nome)] = 1; });
       let novos = 0; (S.emps() || []).forEach(e => { let soc = []; try { soc = root.lucSocGet(e.eid) || []; } catch (x) {} soc.forEach(s => {
         const n = nm(s.nome), d = dig(s.doc); if (!n || n.indexOf('kleydson') >= 0 || n === 'maria sebastiana de brito') return;
         if ((d && tem[d]) || tem['n' + n]) return; if (d) tem[d] = 1; tem['n' + n] = 1; l.push({ id: uid(), nome: s.nome, cpf: s.doc || '' }); novos++; }); });
-      S.s('irpf_pessoas', l); alert(novos ? novos + ' sócio(s) das empresas adicionado(s).' : 'Nenhum sócio novo: todos já estão na lista.'); rr(); },
-    puxarEmpresas: () => {
+      if (novos) S.s('irpf_pessoas', l); if (!calado) { alert(novos ? novos + ' sócio(s) das empresas adicionado(s).' : 'Nenhum sócio novo: todos já estão na lista.'); rr(); } },
+    puxarEmpresas: (calado) => {
       const dig = v => String(v || '').replace(/\D/g, ''), nm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
       const p = getPes().find(x => x.id === ST.pes), D = D_(), ano = ST.ac, cpf = dig((D.ident || {}).cpf || (p && p.cpf)), nome = nm((D.ident || {}).nome || (p && p.nome));
-      if (!cpf && !nome) { alert('Preencha o nome ou o CPF na ficha Identificação.'); return; }
+      if (!cpf && !nome) { if (!calado) alert('Preencha o nome ou o CPF na ficha Identificação.'); return; }
       const meses = (typeof LUC_MESES !== 'undefined' && LUC_MESES) || ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
       const ach = []; (S.emps() || []).forEach(e => { let soc = []; try { soc = root.lucSocGet(e.eid) || []; } catch (x) {} soc.forEach(s => { if ((cpf && dig(s.doc) === cpf) || (!cpf && nm(s.nome) === nome)) ach.push({ e, s }); }); });
-      if (!ach.length) { alert('Não encontrei esta pessoa como sócia em nenhuma empresa.'); return; }
+      if (!ach.length) { if (!calado) alert('Não encontrei esta pessoa como sócia em nenhuma empresa.'); return; }
       D.bens = (D.bens || []).filter(x => !x.auto); D.isentos = (D.isentos || []).filter(x => !x.auto); D.rendPJ = (D.rendPJ || []).filter(x => !x.auto);
       // cadastro de sócios: nascimento, endereço, e-mail e CPF (só completa o que está vazio)
       try { const rec = root.Socios && root.Socios.achar({ nome: (D.ident || {}).nome || (p && p.nome), doc: (D.ident || {}).cpf || (p && p.cpf) }); if (rec) { D.ident = D.ident || {}; if (!D.ident.nasc && rec.nascimento) D.ident.nasc = root.Socios.fmtData(rec.nascimento); if (!D.ident.endereco && rec.endereco) D.ident.endereco = [rec.endereco + (rec.numero ? ', ' + rec.numero : ''), rec.complemento, rec.bairro, (rec.cidade || '') + (rec.uf ? '/' + rec.uf : ''), rec.cep ? 'CEP ' + rec.cep : ''].filter(Boolean).join(' - '); if (!D.ident.email && rec.email) D.ident.email = rec.email; if (!D.ident.cpf && rec.doc) D.ident.cpf = rec.doc; } } catch (x) {}
       const resumo = [];
       ach.forEach(({ e, s }) => {
-        const pctMes = (s.pct && (s.pct[ano + '-12'] != null ? s.pct[ano + '-12'] : s.pct[ano + '-01'])) || 0;
+        const pcts = s.pct || {}, pctIni = num(s.pct_ant), muda = []; let ult = pctIni; for (let mm = 1; mm <= 12; mm++) { const k = ano + '-' + String(mm).padStart(2, '0'); if (pcts[k] != null) { const v = num(pcts[k]); if (v !== ult) { muda.push(String(mm).padStart(2, '0') + '/' + ano + ': ' + fmt(ult) + '% → ' + fmt(v) + '%'); ult = v; } } }
+        const pctMes = ult;
         let div = 0; const porMes = []; meses.forEach(m => { try { (root.lucGetMesData(e.eid, ano, m) || []).forEach(r => { if (r.sid === s.id && num(r.baixas) > 0) { div += num(r.baixas); porMes.push(String(m).padStart(2, '0') + ': ' + fmt(num(r.baixas))); } }); } catch (x) {} });
-        D.bens.push({ id: uid(), auto: true, grupo: '03', cod: '02', disc: 'Participação de ' + fmt(pctMes) + '% no capital de ' + e.nome + ' (informar o valor da participação no balanço)', cnpj: e.cnpj || '', anterior: 0, atual: 0 });
-        if (div > 0) D.isentos.push({ id: uid(), auto: true, cod: '09', benef: 'titular', fonte: e.nome, cnpj: e.cnpj || '', desc: 'Lucros e dividendos distribuídos em ' + ano + ' (' + porMes.join('; ') + ')', valor: r2(div) });
+        if ((pctIni > 0 || pctMes > 0) && !D.bens.some(x => x.grupo === '03' && x.cnpj && x.cnpj === e.cnpj)) D.bens.push({ id: uid(), auto: true, grupo: '03', cod: '02', disc: (pctMes > 0 ? 'Participação de ' + fmt(pctMes) + '% em 31/12/' + ano : 'Sem participação em 31/12/' + ano) + ' (início do ano: ' + fmt(pctIni) + '%) no capital de ' + e.nome + (muda.length ? ' — alterações: ' + muda.join('; ') : '') + ' (informar o valor da participação no balanço)', cnpj: e.cnpj || '', anterior: 0, atual: 0 });
+        if (div > 0 && !D.isentos.some(x => x.cod === '09' && x.cnpj && x.cnpj === e.cnpj)) D.isentos.push({ id: uid(), auto: true, cod: '09', benef: 'titular', fonte: e.nome, cnpj: e.cnpj || '', desc: 'Lucros e dividendos distribuídos em ' + ano + ' (' + porMes.join('; ') + ')', valor: r2(div) });
         let pb = 0, pi = 0, pr = 0; try { const pl = (S.g('luc_prolabore_' + ano + '_' + e.eid) || {})[s.id] || {}; Object.keys(pl).forEach(m => { pb += num(pl[m].b); pi += num(pl[m].i); pr += num(pl[m].r); }); } catch (x) {}
-        if (pb > 0) D.rendPJ.push({ id: uid(), auto: true, benef: 'titular', fonte: e.nome, cnpj: e.cnpj || '', rend: r2(pb), prev: r2(pi), irrf: r2(pr), decimo: 0, irrf13: 0 });
+        if (pb > 0 && !D.rendPJ.some(x => x.cnpj && x.cnpj === e.cnpj)) D.rendPJ.push({ id: uid(), auto: true, benef: 'titular', fonte: e.nome, cnpj: e.cnpj || '', rend: r2(pb), prev: r2(pi), irrf: r2(pr), decimo: 0, irrf13: 0 });
         resumo.push(e.nome + ': ' + fmt(pctMes) + '% | dividendos ' + fmt(div) + ' | pro-labore ' + fmt(pb));
       });
-      grava(D); alert('Puxei ' + ach.length + ' empresa(s):\n' + resumo.join('\n') + '\n\nCompletei também nascimento e endereço pelo Cadastro de Sócios, quando existiam. Confira os valores: o valor da participação em Bens e Direitos você informa.'); rr(); },
+      grava(D); if (!calado) { alert('Puxei ' + ach.length + ' empresa(s):\n' + resumo.join('\n') + '\n\nCompletei também nascimento e endereço pelo Cadastro de Sócios, quando existiam. Confira os valores: o valor da participação em Bens e Direitos você informa.'); rr(); } },
     pdf: async () => {
       try {
         if (!root.jspdf || !root.jspdf.jsPDF) { await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('não consegui carregar a biblioteca de PDF')); document.head.appendChild(sc); }); }
@@ -287,7 +289,7 @@
     ficha: f => { ST.ficha = f; rr(); }, pessoa: id => { ST.pes = id; rr(); }, ano: a => { ST.ac = a; rr(); },
     add: f => { const D = D_(); (D[f] = D[f] || []).push(DEF[f].novo()); grava(D); rr(); },
     del: (f, i) => { if (!confirm('Excluir esta linha?')) return; const D = D_(); D[f].splice(i, 1); grava(D); rr(); },
-    set: (f, i, k, v) => { const D = D_(), col = DEF[f].cols.find(c => c[0] === k); D[f][i][k] = col && col[2] === 'n' ? num(v) : v; grava(D); rr(); },
+    set: (f, i, k, v) => { const D = D_(), col = DEF[f].cols.find(c => c[0] === k); D[f][i][k] = col && col[2] === 'n' ? num(v) : v; D[f][i].auto = false; grava(D); rr(); },
     setId: (k, v) => { const D = D_(); D.ident = D.ident || {}; D.ident[k] = v; grava(D); },
     setPago: (k, v) => { const D = D_(); D.pagos = D.pagos || {}; D.pagos[k] = num(v); grava(D); rr(); },
     importar: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const D = JSON.parse(r.result); if (!D || typeof D !== 'object' || !D.ident) throw new Error('arquivo inválido'); if (!confirm('Trocar os dados desta declaração (' + ST.ac + ') pelos do arquivo?')) return; S.s(chave(ST.pes, ST.ac), D); rr(); } catch (e) { alert('Não consegui ler o arquivo: ' + e.message); } }; r.readAsText(f); }; i.click(); },
