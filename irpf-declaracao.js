@@ -168,7 +168,7 @@
     const m = c[c.melhor];
     el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '')
       + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="ptitle" style="margin-bottom:0">Declaração de Ajuste Anual — IRPF ' + P.exercicio + '</div>'
-      + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button><button class="btn bo bsm" onclick="IrpfDecl.puxarSocios()" title="Traz para a lista os sócios cadastrados nas empresas">Puxar sócios das empresas</button>')
+      + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button><button class="btn bo bsm" onclick="IrpfDecl.puxarSocios()" title="Traz para a lista os sócios cadastrados nas empresas">Puxar sócios das empresas</button>' + '<button class="btn bo bsm" onclick="IrpfDecl.puxarEmpresas()" title="Preenche, para esta pessoa, as empresas em que ela é sócia: participação em Bens e Direitos e lucros/dividendos recebidos (isentos)">Puxar dados das empresas</button>')
       + '<select class="si" style="width:auto" onchange="IrpfDecl.ano(this.value)"><option value="2025"' + (ST.ac === '2025' ? ' selected' : '') + '>Ano-calendário 2025 · exercício 2026 (oficial)</option><option value="2026"' + (ST.ac === '2026' ? ' selected' : '') + '>Ano-calendário 2026 · exercício 2027 (simulação — nova lei)</option></select>'
       + '<button class="btn bo bsm" onclick="IrpfDecl.importar()" title="Carrega os dados desta declaração de um arquivo .json">Importar dados</button><button class="btn bo bsm" onclick="IrpfDecl.exportar()" title="Baixa uma cópia dos dados desta declaração">Exportar</button>'
       + (ST.ac === '2026' ? '<button class="btn bo bsm" onclick="IrpfDecl.copiar2025()" title="Substitui os dados de 2026 pelos de 2025 para você refazer a simulação">Copiar dados de 2025</button>' : '') + '</div>'
@@ -187,6 +187,23 @@
         const n = nm(s.nome), d = dig(s.doc); if (!n || n.indexOf('kleydson') >= 0 || n === 'maria sebastiana de brito') return;
         if ((d && tem[d]) || tem['n' + n]) return; if (d) tem[d] = 1; tem['n' + n] = 1; l.push({ id: uid(), nome: s.nome, cpf: s.doc || '' }); novos++; }); });
       S.s('irpf_pessoas', l); alert(novos ? novos + ' sócio(s) das empresas adicionado(s).' : 'Nenhum sócio novo: todos já estão na lista.'); rr(); },
+    puxarEmpresas: () => {
+      const dig = v => String(v || '').replace(/\D/g, ''), nm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const p = getPes().find(x => x.id === ST.pes), D = D_(), ano = ST.ac, cpf = dig((D.ident || {}).cpf || (p && p.cpf)), nome = nm((D.ident || {}).nome || (p && p.nome));
+      if (!cpf && !nome) { alert('Preencha o nome ou o CPF na ficha Identificação.'); return; }
+      const meses = (typeof LUC_MESES !== 'undefined' && LUC_MESES) || ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+      const ach = []; (S.emps() || []).forEach(e => { let soc = []; try { soc = root.lucSocGet(e.eid) || []; } catch (x) {} soc.forEach(s => { if ((cpf && dig(s.doc) === cpf) || (!cpf && nm(s.nome) === nome)) ach.push({ e, s }); }); });
+      if (!ach.length) { alert('Não encontrei esta pessoa como sócia em nenhuma empresa.'); return; }
+      D.bens = (D.bens || []).filter(x => !x.auto); D.isentos = (D.isentos || []).filter(x => !x.auto);
+      const resumo = [];
+      ach.forEach(({ e, s }) => {
+        const pctMes = (s.pct && (s.pct[ano + '-12'] != null ? s.pct[ano + '-12'] : s.pct[ano + '-01'])) || 0;
+        let div = 0; meses.forEach(m => { try { (root.lucGetMesData(e.eid, ano, m) || []).forEach(r => { if (r.sid === s.id) div += num(r.baixas); }); } catch (x) {} });
+        D.bens.push({ id: uid(), auto: true, grupo: '03', cod: '02', disc: 'Participação de ' + fmt(pctMes) + '% no capital de ' + e.nome + ' (informar o valor da participação no balanço)', cnpj: e.cnpj || '', anterior: 0, atual: 0 });
+        if (div > 0) D.isentos.push({ id: uid(), auto: true, cod: '09', benef: 'titular', fonte: e.nome, cnpj: e.cnpj || '', desc: 'Lucros e dividendos distribuídos em ' + ano + ' (conferir)', valor: r2(div) });
+        resumo.push(e.nome + ': ' + fmt(pctMes) + '% · dividendos ' + fmt(div));
+      });
+      grava(D); alert('Puxei ' + ach.length + ' empresa(s):\n' + resumo.join('\n') + '\n\nConfira os valores: o valor da participação em Bens e Direitos você informa.'); rr(); },
     novaPessoa: () => { const n = prompt('Nome da pessoa:'); if (!n || !n.trim()) return; const l = getPes().slice(), id = uid(); l.push({ id, nome: n.trim(), cpf: '' }); S.s('irpf_pessoas', l); ST.pes = id; rr(); },
     ficha: f => { ST.ficha = f; rr(); }, pessoa: id => { ST.pes = id; rr(); }, ano: a => { ST.ac = a; rr(); },
     add: f => { const D = D_(); (D[f] = D[f] || []).push(DEF[f].novo()); grava(D); rr(); },
