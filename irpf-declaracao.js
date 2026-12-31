@@ -76,8 +76,8 @@
   }
 
   // ───────── dados ─────────
-  const PES_PADRAO = [{ id: 'kleydson', nome: 'Kleydson Cesar Brito Franco de Moraes', cpf: '' }, { id: 'maria', nome: 'Maria Sebastiana de Brito', cpf: '' }];
-  const getPes = () => { if (ST.fixa) return [ST.fixa]; let l = S.g('irpf_pessoas'); if (!Array.isArray(l) || !l.length) { l = PES_PADRAO.slice(); S.s('irpf_pessoas', l); } return l; };
+  const PES_PADRAO = [];
+  const getPes = () => { if (ST.fixa) return [ST.fixa]; let l = S.g('irpf_pessoas'); if (!Array.isArray(l)) l = PES_PADRAO.slice(); return l; };
   const chave = (id, ac) => 'irpf_decl_' + id + '_' + ac;
   const vazio = p => ({ ident: { nome: p.nome, cpf: p.cpf, nasc: '', conjuge: 'Não', ocupacao: '', natureza: '', endereco: '', email: '' }, dependentes: [], alimentandos: [], rendPJ: [], rendPF: [], isentos: [], exclusiva: [], pagos: {}, pagamentos: [], doacoes: [], bens: [], dividas: [] });
   function carregar(id, ac) {
