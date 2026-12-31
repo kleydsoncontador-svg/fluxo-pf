@@ -1,0 +1,195 @@
+/* Declaração de Ajuste Anual do IRPF — "réplica" das fichas do programa da Receita Federal (pedido do dono 30/12/2026).
+   Só o usuário Kleydson enxerga (dados pessoais dele e da família). Duas leituras:
+   • Ano-calendário 2025 (exercício 2026): regra e tabela JÁ VIGENTES — tem que bater com o programa da Receita (conferido: restituir R$ 112,44).
+   • Ano-calendário 2026 (exercício 2027): SIMULAÇÃO com a Lei 15.270/2025 (redução do imposto até R$ 88.200 de renda tributável, IRPF mínimo acima de R$ 600 mil, retenção de 10% sobre dividendos acima de R$ 50 mil/mês).
+   Os dados ficam em S ("irpf_pessoas" e "irpf_decl_<pessoa>_<ano>"). */
+(function (root) {
+  const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const cents = v => Math.round((Number(v) || 0) * 100);
+  const num = v => { if (typeof v === 'number') return r2(v); const n = parseFloat(String(v == null ? '' : v).replace(/\./g, '').replace(',', '.')); return isNaN(n) ? 0 : r2(n); };
+  const fmt = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const ehDono = () => { try { return typeof root._ehKleydson === 'function' && !!root._ehKleydson(root.currentUser); } catch (e) { return false; } };
+
+  // ───────── parâmetros por ano-calendário ─────────
+  const T2026 = [[29145.60, 0, 0], [33919.80, .075, 2185.92], [45012.60, .15, 4729.92], [55976.16, .225, 8105.88], [Infinity, .275, 10904.76]]; // tabela mensal x 12
+  const PARAMS = {
+    '2025': { exercicio: 2026, oficial: true, tabela: [[28467.20, 0, 0], [33919.80, .075, 2135.04], [45012.60, .15, 4679.03], [55976.16, .225, 8054.97], [Infinity, .275, 10853.78]], dep: 2275.08, instr: 3561.50, simpPct: .20, simpTeto: 17640.00, previdCompl: .12, lei15270: false },
+    '2026': { exercicio: 2027, oficial: false, tabela: T2026, dep: 2275.08, instr: 3561.50, simpPct: .20, simpTeto: 17640.00, previdCompl: .12, lei15270: true }
+  };
+  const imposto = (base, P) => { base = Math.max(0, base); const f = P.tabela.find(x => base <= x[0]); return r2(Math.max(0, base * f[1] - f[2])); };
+
+  // Códigos da ficha "Pagamentos Efetuados" (os que o programa usa com mais frequência)
+  const COD_PAG = [['01', '01 - Instrução no Brasil'], ['02', '02 - Instrução no exterior'], ['09', '09 - Fonoaudiólogo (Brasil)'], ['10', '10 - Médico (Brasil)'], ['11', '11 - Dentista (Brasil)'], ['12', '12 - Psicólogo (Brasil)'], ['13', '13 - Fisioterapeuta (Brasil)'], ['14', '14 - Terapeuta ocupacional (Brasil)'], ['21', '21 - Hospital / clínica / laboratório (Brasil)'], ['22', '22 - Hospital / clínica / laboratório (exterior)'], ['26', '26 - Plano de saúde'], ['27', '27 - Prótese / aparelho ortopédico'], ['30', '30 - Pensão alimentícia judicial (residente no Brasil)'], ['31', '31 - Pensão alimentícia judicial (não residente)'], ['33', '33 - Pensão por escritura pública (Brasil)'], ['34', '34 - Pensão por escritura pública (exterior)'], ['36', '36 - Previdência complementar (limite do patrocinador)'], ['37', '37 - Previdência complementar (acima do limite)'], ['38', '38 - Livro caixa'], ['99', '99 - Outros (não dedutível)']];
+  const SAUDE = ['09', '10', '11', '12', '13', '14', '21', '22', '26', '27'], PENSAO = ['30', '31', '33', '34'];
+  const COD_ISENTO = [['01', '01 - Bolsa de estudo / pesquisa'], ['03', '03 - Pensão, aposentadoria por moléstia grave'], ['04', '04 - Ganho na venda de imóvel residencial (reinvestimento)'], ['09', '09 - Lucros e dividendos recebidos'], ['10', '10 - Indenização por rescisão / FGTS'], ['12', '12 - Rendimentos de caderneta de poupança, LCI, LCA'], ['20', '20 - Ganho na alienação de bem até R$ 35 mil'], ['25', '25 - Restituição do imposto de anos anteriores'], ['26', '26 - Rendimento de sócio ou titular de Simples'], ['99', '99 - Outros']];
+  const COD_EXCL = [['01', '01 - 13º salário'], ['06', '06 - Rendimentos de aplicações financeiras'], ['07', '07 - Juros sobre capital próprio'], ['10', '10 - Rendimentos de FII'], ['11', '11 - Participação nos lucros ou resultados (PLR)'], ['12', '12 - Outros'], ['16', '16 - Lucros e dividendos acima do limite (retenção de 10%)']];
+  const GRUPOS_BEM = [['01', '01 - Bens imóveis'], ['02', '02 - Bens móveis'], ['03', '03 - Participações societárias'], ['04', '04 - Aplicações e investimentos'], ['06', '06 - Depósitos à vista e numerário'], ['07', '07 - Fundos'], ['99', '99 - Outros bens e direitos']];
+
+  // ───────── cálculo ─────────
+  function calcular(D, ac) {
+    const P = PARAMS[ac] || PARAMS['2025'];
+    const sum = (l, k) => r2((l || []).reduce((a, x) => a + cents(num(x[k])), 0) / 100);
+    const rPJt = (D.rendPJ || []).filter(x => x.benef !== 'dep'), rPJd = (D.rendPJ || []).filter(x => x.benef === 'dep');
+    const rPFt = (D.rendPF || []).filter(x => x.benef !== 'dep'), rPFd = (D.rendPF || []).filter(x => x.benef === 'dep');
+    const tribPJt = sum(rPJt, 'rend'), tribPJd = sum(rPJd, 'rend'), tribPF = sum(rPFt, 'rend') + sum(rPFd, 'rend');
+    const trib = r2(tribPJt + tribPJd + tribPF);
+    const prevOf = sum(D.rendPJ, 'prev') + sum(D.rendPF, 'prev');
+    const pg = D.pagamentos || [];
+    const nomeQuem = x => String(x.quem || 'titular');
+    const instrPor = {}; pg.filter(x => ['01', '02'].includes(x.cod)).forEach(x => { instrPor[nomeQuem(x)] = r2((instrPor[nomeQuem(x)] || 0) + num(x.valor) - num(x.naoDed)); });
+    const instrucao = r2(Object.keys(instrPor).reduce((a, k) => a + Math.min(instrPor[k], P.instr), 0));
+    const medicas = r2(pg.filter(x => SAUDE.includes(x.cod)).reduce((a, x) => a + num(x.valor) - num(x.naoDed), 0));
+    const pensao = r2(pg.filter(x => PENSAO.includes(x.cod)).reduce((a, x) => a + num(x.valor) - num(x.naoDed), 0));
+    const livro = r2(pg.filter(x => x.cod === '38').reduce((a, x) => a + num(x.valor), 0));
+    const pcLim = r2(pg.filter(x => x.cod === '36').reduce((a, x) => a + num(x.valor), 0)), pcExc = r2(pg.filter(x => x.cod === '37').reduce((a, x) => a + num(x.valor), 0));
+    const previdCompl = r2(Math.min(pcLim + pcExc, trib * P.previdCompl));
+    const dependentes = r2((D.dependentes || []).length * P.dep);
+    const dedLegais = r2(prevOf + previdCompl + dependentes + instrucao + medicas + pensao + livro);
+    const retTit = r2(sum(rPJt, 'irrf') + sum(rPFt, 'irrf')), retDep = r2(sum(rPJd, 'irrf') + sum(rPFd, 'irrf'));
+    const pa = D.pagos || {};
+    const carne = r2(num(pa.carneLeao) + num(pa.carneLeaoDep)), compl = num(pa.complementar), exterior = num(pa.exterior), l11033 = num(pa.lei11033);
+    const pago = r2(retTit + retDep + compl + carne + exterior + l11033);
+    // redução da Lei 15.270/2025 (ano-calendário 2026 em diante): depende da renda tributável do ano
+    const reducao = (impBruto) => {
+      if (!P.lei15270) return 0;
+      if (trib <= 60000) return impBruto;
+      if (trib <= 88200) return Math.min(impBruto, Math.max(0, r2(11743.44 - 0.133145 * trib)));
+      return 0;
+    };
+    const monta = (base, ded) => { const bruto = imposto(base, P), red = r2(reducao(bruto)), dev = r2(Math.max(0, bruto - red)); const saldo = r2(dev - pago); return { ded: r2(ded), base: r2(base), bruto, reducao: red, devido: dev, aliq: trib > 0 ? Math.floor(dev / trib * 10000) / 100 : 0, saldo }; };
+    const legal = monta(Math.max(0, trib - dedLegais), dedLegais);
+    const simpDed = r2(Math.min(trib * P.simpPct, P.simpTeto));
+    const simp = monta(Math.max(0, trib - simpDed), simpDed);
+    const melhor = legal.devido <= simp.devido ? 'legal' : 'simplificada';
+    // IRPF mínimo (a partir do ano-calendário 2026)
+    const isentos = sum(D.isentos, 'valor'), exclusiva = sum(D.exclusiva, 'valor');
+    const rendaTotal = r2(trib + isentos + exclusiva);
+    let irpfm = null;
+    if (P.lei15270 && rendaTotal > 600000) {
+      const al = Math.min(0.10, (rendaTotal - 600000) / 600000 * 0.10), bruto = r2(rendaTotal * al), jaPago = r2((melhor === 'legal' ? legal : simp).devido + r2(sum(D.exclusiva, 'valor') * 0));
+      irpfm = { aliquota: al, devidoMinimo: bruto, jaPago, adicional: r2(Math.max(0, bruto - jaPago)) };
+    }
+    const bensAtual = r2((D.bens || []).reduce((a, x) => a + cents(num(x.atual)), 0) / 100), bensAnt = r2((D.bens || []).reduce((a, x) => a + cents(num(x.anterior)), 0) / 100);
+    return { P, trib, tribPJt, tribPJd, tribPF, prevOf, previdCompl, dependentes, instrucao, medicas, pensao, livro, dedLegais, retTit, retDep, pago, legal, simp, melhor, rendaTotal, isentos, exclusiva, irpfm, bensAtual, bensAnt, nDep: (D.dependentes || []).length };
+  }
+
+  // ───────── dados ─────────
+  const PES_PADRAO = [{ id: 'kleydson', nome: 'Kleydson Cesar Brito Franco de Moraes', cpf: '' }, { id: 'maria', nome: 'Maria Sebastiana de Brito', cpf: '' }];
+  const getPes = () => { if (ST.fixa) return [ST.fixa]; let l = S.g('irpf_pessoas'); if (!Array.isArray(l) || !l.length) { l = PES_PADRAO.slice(); S.s('irpf_pessoas', l); } return l; };
+  const chave = (id, ac) => 'irpf_decl_' + id + '_' + ac;
+  const vazio = p => ({ ident: { nome: p.nome, cpf: p.cpf, nasc: '', conjuge: 'Não', ocupacao: '', natureza: '', endereco: '', email: '' }, dependentes: [], alimentandos: [], rendPJ: [], rendPF: [], isentos: [], exclusiva: [], pagos: {}, pagamentos: [], doacoes: [], bens: [], dividas: [] });
+  function carregar(id, ac) {
+    let D = S.g(chave(id, ac));
+    if (D && typeof D === 'object' && !Array.isArray(D)) return D;
+    const p = getPes().find(x => x.id === id) || { id: id, nome: '', cpf: '' };
+    if (ac === '2025') D = vazio(p);
+    else { const base = S.g(chave(id, '2025')); D = JSON.parse(JSON.stringify(base && typeof base === 'object' ? base : vazio(p))); }
+    S.s(chave(id, ac), D); return D;
+  }
+
+  // ───────── estado / tela ─────────
+  const ST = { pes: '', ac: '2025', ficha: 'inicio', fixa: null, rootId: 'declpfRoot', semGate: false, semBarra: false };
+  const FICHAS = [['inicio', 'Início'], ['ident', 'Identificação do Contribuinte'], ['dependentes', 'Dependentes'], ['alimentandos', 'Alimentandos'], ['rendPJ', 'Rend. Trib. Receb. de Pessoa Jurídica'], ['rendPF', 'Rend. Trib. Receb. de PF / Exterior'], ['isentos', 'Rendimentos Isentos e Não Tributáveis'], ['exclusiva', 'Rend. Sujeitos à Tributação Exclusiva / Definitiva'], ['pagos', 'Imposto Pago / Retido'], ['pagamentos', 'Pagamentos Efetuados'], ['doacoes', 'Doações Efetuadas'], ['bens', 'Bens e Direitos'], ['dividas', 'Dívidas e Ônus Reais'], ['resumo', 'Resumo da Declaração / Cálculo do Imposto']];
+  const DEF = {
+    dependentes: { cols: [['nome', 'Nome', 't'], ['cpf', 'CPF', 't'], ['nasc', 'Nascimento', 't'], ['parentesco', 'Parentesco (código)', 't']], novo: () => ({ id: uid(), nome: '', cpf: '', nasc: '', parentesco: '' }) },
+    alimentandos: { cols: [['nome', 'Nome', 't'], ['cpf', 'CPF', 't'], ['nasc', 'Nascimento', 't'], ['decisao', 'Decisão judicial / escritura', 't']], novo: () => ({ id: uid(), nome: '', cpf: '', nasc: '', decisao: '' }) },
+    rendPJ: { cols: [['benef', 'De quem', ['titular', 'Titular'], ['dep', 'Dependente']], ['fonte', 'Fonte pagadora', 't'], ['cnpj', 'CNPJ/CPF', 't'], ['rend', 'Rend. recebidos de PJ', 'n'], ['prev', 'Contr. prev. oficial', 'n'], ['irrf', 'Imposto retido', 'n'], ['decimo', '13º salário', 'n'], ['irrf13', 'IRRF s/ 13º', 'n']], total: ['rend', 'prev', 'irrf', 'decimo', 'irrf13'], novo: () => ({ id: uid(), benef: 'titular', fonte: '', cnpj: '', rend: 0, prev: 0, irrf: 0, decimo: 0, irrf13: 0 }) },
+    rendPF: { cols: [['benef', 'De quem', ['titular', 'Titular'], ['dep', 'Dependente']], ['fonte', 'Nome / origem', 't'], ['cnpj', 'CPF/CNPJ', 't'], ['rend', 'Rendimento', 'n'], ['prev', 'Contr. prev. / livro caixa', 'n'], ['irrf', 'Imposto pago (carnê-leão)', 'n']], total: ['rend', 'prev', 'irrf'], novo: () => ({ id: uid(), benef: 'titular', fonte: '', cnpj: '', rend: 0, prev: 0, irrf: 0 }) },
+    isentos: { cols: [['cod', 'Tipo', COD_ISENTO], ['benef', 'Beneficiário', ['titular', 'Titular'], ['dep', 'Dependente']], ['fonte', 'Fonte pagadora', 't'], ['cnpj', 'CNPJ/CPF', 't'], ['desc', 'Descrição', 't'], ['valor', 'Valor', 'n']], total: ['valor'], novo: () => ({ id: uid(), cod: '99', benef: 'titular', fonte: '', cnpj: '', desc: '', valor: 0 }) },
+    exclusiva: { cols: [['cod', 'Tipo', COD_EXCL], ['benef', 'Beneficiário', ['titular', 'Titular'], ['dep', 'Dependente']], ['fonte', 'Fonte pagadora', 't'], ['cnpj', 'CNPJ', 't'], ['valor', 'Valor', 'n']], total: ['valor'], novo: () => ({ id: uid(), cod: '06', benef: 'titular', fonte: '', cnpj: '', valor: 0 }) },
+    pagamentos: { cols: [['cod', 'Código', COD_PAG], ['nome', 'Nome do beneficiário', 't'], ['doc', 'CPF/CNPJ', 't'], ['quem', 'Pago por (titular / dependente / alimentando)', 't'], ['valor', 'Valor pago', 'n'], ['naoDed', 'Parc. não dedutível', 'n'], ['desc', 'Descrição', 't']], total: ['valor', 'naoDed'], novo: () => ({ id: uid(), cod: '10', nome: '', doc: '', quem: 'titular', valor: 0, naoDed: 0, desc: '' }) },
+    doacoes: { cols: [['nome', 'Beneficiário', 't'], ['doc', 'CNPJ', 't'], ['valor', 'Valor', 'n']], total: ['valor'], novo: () => ({ id: uid(), nome: '', doc: '', valor: 0 }) },
+    bens: { cols: [['grupo', 'Grupo', GRUPOS_BEM], ['cod', 'Código', 't'], ['disc', 'Discriminação', 't'], ['cnpj', 'CNPJ/CPF', 't'], ['anterior', 'Situação 31/12 do ano anterior', 'n'], ['atual', 'Situação 31/12', 'n']], total: ['anterior', 'atual'], novo: () => ({ id: uid(), grupo: '04', cod: '', disc: '', cnpj: '', anterior: 0, atual: 0 }) },
+    dividas: { cols: [['cod', 'Código', 't'], ['disc', 'Discriminação', 't'], ['anterior', 'Situação 31/12 do ano anterior', 'n'], ['atual', 'Situação 31/12', 'n']], total: ['anterior', 'atual'], novo: () => ({ id: uid(), cod: '', disc: '', anterior: 0, atual: 0 }) }
+  };
+
+  const D_ = () => carregar(ST.pes, ST.ac), grava = D => S.s(chave(ST.pes, ST.ac), D);
+  const inp = (val, onch, tipo, w) => '<input class="si" ' + (tipo === 'n' ? 'style="text-align:right;width:' + (w || 100) + 'px" value="' + esc(fmt(num(val))) + '"' : 'style="width:100%;min-width:' + (w || 110) + 'px" value="' + esc(val) + '"') + ' onchange="' + onch + '">';
+  const selH = (val, onch, opts) => '<select class="si" onchange="' + onch + '">' + opts.map(o => { const v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(v) + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>';
+  const caixa = (t, v, cor, sub) => '<div style="background:transparent;border:1px solid var(--border,#cbd5e1);border-radius:10px;padding:10px 14px;min-width:190px"><div style="font-size:11px;color:var(--slate);text-transform:uppercase;letter-spacing:.04em">' + t + '</div><div style="font-size:20px;font-weight:700;' + (cor ? 'color:' + cor : '') + '">' + v + '</div>' + (sub ? '<div style="font-size:11px;color:var(--slate)">' + sub + '</div>' : '') + '</div>';
+  const R = v => 'R$ ' + fmt(v);
+
+  function tabelaFicha(fid, D) {
+    const df = DEF[fid], lista = D[fid] || [];
+    const sub = { pagamentos: 'Informe os pagamentos dedutíveis (saúde, instrução, pensão judicial, previdência). Para dependentes e alimentandos, escreva o nome em "Pago por".', alimentandos: 'Pensão alimentícia, instrução e saúde pagas em favor de alimentandos dependem de decisão judicial, acordo homologado ou escritura pública.' }[fid] || '';
+    let h = (sub ? '<div style="font-size:12px;color:var(--slate);margin-bottom:8px">' + sub + '</div>' : '') + '<div class="tw" style="overflow:auto"><table class="data" style="width:100%"><thead><tr>' + df.cols.map(c => '<th style="' + (c[2] === 'n' ? 'text-align:right' : '') + '">' + c[1] + '</th>').join('') + '<th></th></tr></thead><tbody>';
+    lista.forEach((x, i) => {
+      h += '<tr>' + df.cols.map(c => { const k = c[0], oc = "IrpfDecl.set('" + fid + "'," + i + ",'" + k + "',this.value)"; if (c[2] === 'n') return '<td style="text-align:right">' + inp(x[k], oc, 'n') + '</td>'; if (c[2] === 't') return '<td>' + inp(x[k], oc, 't', k === 'disc' || k === 'nome' || k === 'fonte' ? 150 : 90) + '</td>'; const opts = Array.isArray(c[2]) && Array.isArray(c[2][0]) && c[2].length > 2 ? c[2] : c.slice(2); return '<td>' + selH(x[k], oc, opts) + '</td>'; }).join('') + '<td><button class="btn bo bsm" title="Excluir esta linha" onclick="IrpfDecl.del(\'' + fid + '\',' + i + ')">✕</button></td></tr>';
+    });
+    if (!lista.length) h += '<tr><td colspan="' + (df.cols.length + 1) + '" style="color:var(--slate);padding:14px">Sem informações.</td></tr>';
+    if (df.total && lista.length) h += '<tr style="font-weight:700">' + df.cols.map(c => df.total.includes(c[0]) ? '<td style="text-align:right">' + fmt(lista.reduce((a, x) => a + num(x[c[0]]), 0)) + '</td>' : '<td>' + (c === df.cols[0] ? 'TOTAL' : '') + '</td>').join('') + '<td></td></tr>';
+    return h + '</tbody></table></div><div style="margin-top:10px"><button class="btn bp bsm" onclick="IrpfDecl.add(\'' + fid + '\')">＋ Novo</button></div>';
+  }
+
+  function fichaIdent(D) {
+    const I = D.ident || {}, f = (k, rot, w) => '<label style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--slate);flex:1;min-width:' + (w || 200) + 'px">' + rot + '<input class="si" value="' + esc(I[k] || '') + '" onchange="IrpfDecl.setId(\'' + k + '\',this.value)"></label>';
+    return '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px">' + f('nome', 'Nome', 320) + f('cpf', 'CPF', 150) + f('nasc', 'Data de nascimento', 130) + f('conjuge', 'Possui cônjuge ou companheiro(a)?', 150) + '</div><div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px">' + f('natureza', 'Natureza da ocupação', 320) + f('ocupacao', 'Ocupação principal', 260) + '</div><div style="display:flex;gap:12px;flex-wrap:wrap">' + f('endereco', 'Endereço', 420) + f('email', 'E-mail', 240) + '</div>';
+  }
+
+  function fichaPagos(D, c) {
+    const pa = D.pagos || {}, f = (k, rot) => '<tr><td>' + rot + '</td><td style="text-align:right">' + inp(pa[k], "IrpfDecl.setPago('" + k + "',this.value)", 'n') + '</td></tr>';
+    return '<table class="data" style="max-width:640px"><tbody><tr><td>Imposto retido na fonte do titular (soma das fichas de rendimentos)</td><td style="text-align:right"><b>' + fmt(c.retTit) + '</b></td></tr><tr><td>Imposto retido na fonte dos dependentes</td><td style="text-align:right"><b>' + fmt(c.retDep) + '</b></td></tr>' + f('complementar', 'Imposto complementar') + f('carneLeao', 'Carnê-Leão do titular') + f('carneLeaoDep', 'Carnê-Leão dos dependentes') + f('exterior', 'Imposto pago no exterior') + f('lei11033', 'Imposto retido na fonte (Lei 11.033/2004)') + '<tr style="font-weight:700"><td>Total do imposto pago</td><td style="text-align:right">' + fmt(c.pago) + '</td></tr></tbody></table>';
+  }
+
+  function painelResumo(D, c, completo) {
+    const linha = (rot, v, forte) => '<tr' + (forte ? ' style="font-weight:700"' : '') + '><td>' + rot + '</td><td style="text-align:right">' + fmt(v) + '</td></tr>';
+    const bloco = (tit, o, ativa) => '<div style="flex:1;min-width:300px;border:1px solid ' + (ativa ? 'var(--teal,#14b8a6)' : 'var(--border,#1e293b)') + ';border-radius:10px;padding:12px"><div style="font-weight:700;margin-bottom:6px">' + tit + (ativa ? ' <span style="font-size:11px;color:var(--teal,#14b8a6)">— mais vantajosa</span>' : '') + '</div><table class="data" style="width:100%"><tbody>' + linha('Rendimentos tributáveis', c.trib) + linha('Deduções', o.ded) + linha('Base de cálculo do imposto', o.base, 1) + linha('Imposto pela tabela progressiva', o.bruto) + (c.P.lei15270 ? linha('Redução da Lei 15.270/2025', o.reducao) : '') + linha('Imposto devido', o.devido, 1) + linha('Alíquota efetiva (%)', o.aliq) + linha('Total do imposto pago', c.pago) + '<tr style="font-weight:700;font-size:15px"><td>' + (o.saldo < 0 ? 'IMPOSTO A RESTITUIR' : 'SALDO DE IMPOSTO A PAGAR') + '</td><td style="text-align:right;color:' + (o.saldo < 0 ? '#16a34a' : '#dc2626') + '">' + fmt(Math.abs(o.saldo)) + '</td></tr></tbody></table></div>';
+    let h = '<div style="display:flex;gap:14px;flex-wrap:wrap">' + bloco('Declaração com deduções legais', c.legal, c.melhor === 'legal') + bloco('Declaração simplificada (desconto de 20%, limite R$ ' + fmt(c.P.simpTeto) + ')', c.simp, c.melhor === 'simplificada') + '</div>';
+    if (completo) {
+      h += '<div style="font-size:13px;font-weight:700;margin:16px 0 6px">Deduções legais — detalhe</div><table class="data" style="max-width:640px"><tbody>' + linha('Contribuição à previdência oficial', c.prevOf) + linha('Previdência complementar (até 12% da renda)', c.previdCompl) + linha('Dependentes (' + c.nDep + ' × ' + fmt(c.P.dep) + ')', c.dependentes) + linha('Despesas com instrução (limite ' + fmt(c.P.instr) + ' por pessoa)', c.instrucao) + linha('Despesas médicas', c.medicas) + linha('Pensão alimentícia judicial', c.pensao) + linha('Livro caixa', c.livro) + linha('TOTAL DE DEDUÇÕES', c.dedLegais, 1) + '</tbody></table>';
+      h += '<div style="font-size:13px;font-weight:700;margin:16px 0 6px">Outras informações</div><table class="data" style="max-width:640px"><tbody>' + linha('Rendimentos isentos e não tributáveis', c.isentos) + linha('Rendimentos sujeitos à tributação exclusiva/definitiva', c.exclusiva) + linha('Bens e direitos em 31/12 do ano anterior', c.bensAnt) + linha('Bens e direitos em 31/12 do ano', c.bensAtual) + '</tbody></table>';
+      if (c.P.lei15270) h += '<div style="margin-top:14px;font-size:12px;color:var(--slate);max-width:760px">Simulação com a Lei 15.270/2025: quem tem renda tributável anual até R$ 60.000 fica sem imposto; entre R$ 60.000 e R$ 88.200 a redução diminui até zerar; acima de R$ 88.200 vale a tabela cheia. Renda total acima de R$ 600.000 entra no IRPF mínimo (até 10%). Lucros e dividendos pagos por uma mesma empresa acima de R$ 50.000 no mês sofrem retenção de 10% na fonte (a partir de 2026). Valores da tabela, do limite de instrução e do desconto simplificado de 2026 estão copiados de 2025 e devem ser conferidos quando a Receita publicar as regras do exercício 2027.</div>' + (c.irpfm ? '<div style="margin-top:10px;font-weight:700;color:#dc2626">IRPF mínimo: alíquota ' + fmt(c.irpfm.aliquota * 100) + '% → devido mínimo ' + R(c.irpfm.devidoMinimo) + ' · adicional a pagar ' + R(c.irpfm.adicional) + '</div>' : '');
+      else h += '<div style="margin-top:14px;font-size:12px;color:var(--slate)">Ano-calendário 2025 (exercício 2026): regra e tabela já vigentes — o resultado deve ser igual ao do programa da Receita Federal.</div>';
+    }
+    return h;
+  }
+
+  function corpo(D, c) {
+    switch (ST.ficha) {
+      case 'inicio': { const m = c[c.melhor]; return '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">' + caixa('Rendimentos tributáveis', R(c.trib)) + caixa('Total de deduções', R(c.dedLegais), '', 'deduções legais') + caixa(m.saldo < 0 ? 'Imposto a restituir' : 'Imposto a pagar', R(Math.abs(m.saldo)), m.saldo < 0 ? '#16a34a' : '#dc2626', c.melhor === 'legal' ? 'por deduções legais' : 'pela simplificada') + caixa('Isentos e não tributáveis', R(c.isentos)) + '</div>' + painelResumo(D, c, false) + '<div style="font-size:12px;color:var(--slate);margin-top:12px">Use o menu à esquerda para abrir cada ficha, como no programa da Receita. Tudo é calculado na hora.</div>'; }
+      case 'ident': return fichaIdent(D);
+      case 'pagos': return fichaPagos(D, c);
+      case 'resumo': return painelResumo(D, c, true);
+      default: return tabelaFicha(ST.ficha, D);
+    }
+  }
+
+  function render(el, opts) {
+    if (opts) { ST.fixa = opts.fixa || null; ST.rootId = opts.rootId || ST.rootId; ST.semGate = !!opts.semGate; ST.semBarra = !!opts.semBarra; if (ST.fixa) ST.pes = ST.fixa.id; }
+    el = el || document.getElementById(ST.rootId); if (!el) return;
+    if (!ST.semGate && !ehDono()) { el.innerHTML = '<div style="padding:24px;color:var(--slate)">🔒 Esta tela é restrita: só o usuário Kleydson pode ver.</div>'; return; }
+    const pes = getPes();
+    if (!pes.length) { el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '') + '<div class="ptitle">Declaração de Ajuste Anual — IRPF</div><div style="color:var(--slate);margin:10px 0">Nenhuma pessoa cadastrada. <button class="btn bp bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button></div>'; return; }
+    if (!pes.find(p => p.id === ST.pes)) ST.pes = pes[0].id;
+    const P = PARAMS[ST.ac], D = D_(), c = calcular(D, ST.ac);
+    const menu = FICHAS.map(f => '<div onclick="IrpfDecl.ficha(\'' + f[0] + '\')" style="padding:7px 10px;border-radius:7px;cursor:pointer;font-size:12.5px;' + (ST.ficha === f[0] ? 'background:var(--teal,#14b8a6);color:#04211d;font-weight:700' : '') + '">' + f[1] + '</div>').join('');
+    const m = c[c.melhor];
+    el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '')
+      + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="ptitle" style="margin-bottom:0">Declaração de Ajuste Anual — IRPF ' + P.exercicio + '</div>'
+      + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button>')
+      + '<select class="si" style="width:auto" onchange="IrpfDecl.ano(this.value)"><option value="2025"' + (ST.ac === '2025' ? ' selected' : '') + '>Ano-calendário 2025 · exercício 2026 (oficial)</option><option value="2026"' + (ST.ac === '2026' ? ' selected' : '') + '>Ano-calendário 2026 · exercício 2027 (simulação — nova lei)</option></select>'
+      + '<button class="btn bo bsm" onclick="IrpfDecl.importar()" title="Carrega os dados desta declaração de um arquivo .json">Importar dados</button><button class="btn bo bsm" onclick="IrpfDecl.exportar()" title="Baixa uma cópia dos dados desta declaração">Exportar</button>'
+      + (ST.ac === '2026' ? '<button class="btn bo bsm" onclick="IrpfDecl.copiar2025()" title="Substitui os dados de 2026 pelos de 2025 para você refazer a simulação">Copiar dados de 2025</button>' : '') + '</div>'
+      + '<div style="display:grid;grid-template-columns:260px 1fr;gap:16px;align-items:start"><div style="border:1px solid var(--border,#1e293b);border-radius:10px;padding:8px;position:sticky;top:8px"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--slate);padding:4px 10px">Fichas da Declaração</div>' + menu
+      + '<div style="border-top:1px solid var(--border,#1e293b);margin-top:8px;padding:10px"><div style="font-size:11px;color:var(--slate)">Opção pela tributação</div><div style="font-size:12px;margin:3px 0">' + (c.melhor === 'legal' ? 'Por deduções legais' : 'Simplificada') + '</div><div style="font-size:11px;color:var(--slate)">' + (m.saldo < 0 ? 'Imposto a restituir' : 'Imposto a pagar') + '</div><div style="font-size:17px;font-weight:700;color:' + (m.saldo < 0 ? '#16a34a' : '#dc2626') + '">' + R(Math.abs(m.saldo)) + '</div><div style="font-size:11px;color:var(--slate)">Alíquota efetiva: ' + fmt(m.aliq) + '%</div></div></div>'
+      + '<div style="min-width:0"><div style="font-size:15px;font-weight:700;margin-bottom:10px">' + esc((FICHAS.find(f => f[0] === ST.ficha) || [])[1]) + '</div>' + corpo(D, c) + '</div></div>';
+  }
+
+  const rr = () => render();
+  const API = {
+    render, abrir: () => rr(), calcular, PARAMS,
+    novaPessoa: () => { const n = prompt('Nome da pessoa:'); if (!n || !n.trim()) return; const l = getPes().slice(), id = uid(); l.push({ id, nome: n.trim(), cpf: '' }); S.s('irpf_pessoas', l); ST.pes = id; rr(); },
+    ficha: f => { ST.ficha = f; rr(); }, pessoa: id => { ST.pes = id; rr(); }, ano: a => { ST.ac = a; rr(); },
+    add: f => { const D = D_(); (D[f] = D[f] || []).push(DEF[f].novo()); grava(D); rr(); },
+    del: (f, i) => { if (!confirm('Excluir esta linha?')) return; const D = D_(); D[f].splice(i, 1); grava(D); rr(); },
+    set: (f, i, k, v) => { const D = D_(), col = DEF[f].cols.find(c => c[0] === k); D[f][i][k] = col && col[2] === 'n' ? num(v) : v; grava(D); rr(); },
+    setId: (k, v) => { const D = D_(); D.ident = D.ident || {}; D.ident[k] = v; grava(D); },
+    setPago: (k, v) => { const D = D_(); D.pagos = D.pagos || {}; D.pagos[k] = num(v); grava(D); rr(); },
+    importar: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const D = JSON.parse(r.result); if (!D || typeof D !== 'object' || !D.ident) throw new Error('arquivo inválido'); if (!confirm('Trocar os dados desta declaração (' + ST.ac + ') pelos do arquivo?')) return; S.s(chave(ST.pes, ST.ac), D); rr(); } catch (e) { alert('Não consegui ler o arquivo: ' + e.message); } }; r.readAsText(f); }; i.click(); },
+    exportar: () => { const b = new Blob([JSON.stringify(D_(), null, 1)], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'irpf_' + ST.pes + '_' + ST.ac + '.json'; a.click(); },
+    copiar2025: () => { if (!confirm('Trocar os dados de 2026 pelos de 2025? O que você digitou em 2026 será substituído.')) return; const b = S.g(chave(ST.pes, '2025')); if (b) S.s(chave(ST.pes, '2026'), JSON.parse(JSON.stringify(b))); rr(); }
+  };
+  root.IrpfDecl = API;
+})(typeof window !== 'undefined' ? window : globalThis);
