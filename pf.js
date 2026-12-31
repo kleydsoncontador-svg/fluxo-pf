@@ -980,6 +980,15 @@
     const DT = 'width:100%;box-sizing:border-box;padding:2px 4px;font-size:11px;border-radius:5px;border:1px solid var(--border);background:var(--white);color:var(--ink)';
     const corS = v => v < 0 ? '#dc2626' : 'var(--teal)';
     const sdTd = dl => { sld += dl; return td('<span style="color:' + corS(sld) + ';font-weight:600">' + R$(sld / 100) + '</span>', 1); };
+    // 31/12/2026 (pedido do dono): as pendências de meses anteriores (estimativa do que ainda deve entrar/sair) ficam na PRIMEIRA linha do mês e já entram no saldo do começo,
+    // senão o mês parece no vermelho mesmo que o atrasado seja recebido. Só com "Tudo" (senão a conta não fecha). Se você trouxe as pendências para a tabela, elas já estão nas linhas.
+    let pendLinha = '';
+    if (fl === 'todos') {
+      const fimU = fimMes(ultK), emTabela = p => trazer && !p.pago; let pend = 0;
+      (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < mini + '-01' && !p.via && !emTabela(p) && (!p.pago || (p.dataPago && p.dataPago > fimU))) pend += cents(p.valor); }));
+      (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < mini + '-01' && !p.via && !emTabela(p) && (!p.pago || (p.dataPago && p.dataPago > fimU))) pend -= cents(p.valor); }));
+      if (pend) { sld += pend; pendLinha = '<tr class="kpfRodape" style="background:rgba(127,127,127,.10)">' + td('') + td('') + td('') + td('') + td('Pendências de meses anteriores ainda em aberto (líquido) — já somadas no começo do mês') + td('') + td('<span style="color:' + corS(pend) + '">' + R$(pend / 100) + '</span>', 1) + td('<span style="color:' + corS(sld) + ';font-weight:700">' + R$(sld / 100) + '</span>', 1) + td('') + td('') + '</tr>'; }
+    }
     const html = rows.filter(r => fl === 'todos' || r.tipo === fl).map(r => {
       const pag = r.tipo === 'pagar', badge = '<span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;border:1px solid ' + (pag ? '#dc2626' : 'var(--teal)') + ';color:' + (pag ? '#dc2626' : 'var(--teal)') + '">' + (pag ? 'A pagar' : 'A receber') + '</span>';
       if (r.fat) {
@@ -1007,11 +1016,7 @@
       const rod = (txt, dl, forte) => { if (dl != null) sld += dl; return '<tr class="kpfRodape" style="background:rgba(127,127,127,.10);' + (forte ? 'font-weight:800' : '') + '">' + td('') + td('') + td('') + td('') + td(txt) + td('') + td(dl != null ? '<span style="color:' + corS(dl) + '">' + R$(dl / 100) + '</span>' : '', 1) + td('<span style="color:' + corS(sld) + ';font-weight:700">' + R$(sld / 100) + '</span>', 1) + td('') + td('') + '</tr>'; };
       let mvC = 0; (d.extrato || []).forEach(l => { if (!conj.has(String(l.data || '').slice(0, 7)) || (l.baixa && l.baixa.length)) return; const bk = (d.bancos || []).find(b => b.id === l.bancoId); if (bk && bk.saldoIniData && String(l.data) <= String(bk.saldoIniData)) return; mvC += cents(l.valor); });
       if (mvC) html.push(rod('Movimento de conta corrente do mês (extrato sem conta a pagar/receber ligada)', mvC));
-      // dívidas de meses anteriores que ainda não foram pagas (se você não trouxe as pendências para a tabela, entram aqui para o saldo fechar com a aba Saldo)
-      const fimU = fimMes(ultK), emTabela = p => trazer && !p.pago; let pend = 0;
-      (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < mini + '-01' && !p.via && !emTabela(p) && (!p.pago || (p.dataPago && p.dataPago > fimU))) pend += cents(p.valor); }));
-      (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < mini + '-01' && !p.via && !emTabela(p) && (!p.pago || (p.dataPago && p.dataPago > fimU))) pend -= cents(p.valor); }));
-      if (pend) html.push(rod('Pendências de meses anteriores ainda em aberto (líquido)', pend));
+      if (pendLinha) html.unshift(pendLinha); // pendências de meses anteriores: primeira linha do mês (calculada acima, já dentro do saldo)
       const linAba = saldoSerie(d).linhas.find(x => x.k === ultK);
       if (linAba) { const dif = cents(linAba.fim) - sld; if (Math.abs(dif) >= 1) html.push(rod('Diferença entre o que foi baixado nas contas e o que saiu/entrou no banco pelo extrato (conferir lançamentos e baixas)', dif)); }
       html.push(rod('Saldo no fim de ' + rotMes(ultK) + ' (caixa + o que ainda vence) — igual à aba Saldo', null, true));
@@ -1230,14 +1235,16 @@
       let tp = 0, ta = 0, tr = 0, trr = 0; rows.forEach(r => { if (r.pg) { if (r.pago) tp += -r.v; else ta += -r.v; } else if (r.pago) trr += r.v; else tr += r.v; });
       let sld = (d.bancos || []).reduce((a, b) => a + cents(saldoBanco(d, b, somaMes(ini, -1))), 0);
       const celSd = () => '<td class="r"><b style="color:' + cr(sld) + '">' + R$(sld / 100) + '</b></td>';
+      // 31/12/2026: pendências de meses anteriores = primeira linha do mês, já dentro do saldo do começo
+      let pend = 0; (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < ini + '-01' && !p.via && (!p.pago || (p.dataPago && p.dataPago > fim))) pend += cents(p.valor); })); (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < ini + '-01' && !p.via && (!p.pago || (p.dataPago && p.dataPago > fim))) pend -= cents(p.valor); }));
+      let pendMov = ''; if (pend) { sld += pend; pendMov = '<tr style="background:#e8eef6"><td colspan="4">Pendências de meses anteriores ainda em aberto (líquido) — já somadas no começo do mês</td><td class="r">' + rs(pend / 100) + '</td><td></td>' + celSd() + '</tr>'; }
       const linMov = rows.map(r => { sld += cents(r.v); return '<tr><td>' + br(r.venc) + '</td><td>' + (r.ef ? br(r.ef) : '') + '</td><td>' + (r.card ? emissorLogo(emissorDe(r.card), 16) + ' ' : '') + E(r.mov) + '</td><td>' + E(r.tipo) + '</td><td class="r">' + rs(r.v) + '</td><td>' + (r.via ? '<span class="st" style="background:#8e44ad">parcelada</span>' : r.pago ? '<span class="st" style="background:#2e86c1">' + (r.pg ? 'paga' : 'recebida') + '</span>' : '<span class="st" style="background:' + (r.pg ? '#c0392b' : '#1e8449') + '">' + (r.pg ? 'a pagar' : 'a receber') + '</span>') + '</td>' + celSd() + '</tr>'; }).join('');
       let rodMov = ''; const rod = (txt, dl, forte) => { if (dl) sld += dl; rodMov += '<tr style="background:#e8eef6;' + (forte ? 'font-weight:800' : '') + '"><td colspan="4">' + txt + '</td><td class="r">' + (dl ? rs(dl / 100) : '') + '</td><td></td><td class="r"><b style="color:' + cr(sld) + '">' + R$(sld / 100) + '</b></td></tr>'; };
       let mvC = 0; (d.extrato || []).forEach(l => { if (!emPer(l.data) || (l.baixa && l.baixa.length)) return; const bk = (d.bancos || []).find(b => b.id === l.bancoId); if (bk && bk.saldoIniData && String(l.data) <= String(bk.saldoIniData)) return; mvC += cents(l.valor); }); if (mvC) rod('Movimento de conta corrente do período (extrato sem conta a pagar/receber ligada)', mvC);
-      let pend = 0; (d.receber || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < ini + '-01' && !p.via && (!p.pago || (p.dataPago && p.dataPago > fim))) pend += cents(p.valor); })); (d.pagar || []).forEach(it => (it.parcelas || []).forEach(p => { if (p.venc < ini + '-01' && !p.via && (!p.pago || (p.dataPago && p.dataPago > fim))) pend -= cents(p.valor); })); if (pend) rod('Pendências de meses anteriores ainda em aberto (líquido)', pend);
       { const dif = cents(L0.fim) - sld; if (Math.abs(dif) >= 1) rod('Diferença entre o que foi baixado nas contas e o que saiu/entrou no banco pelo extrato', dif); }
       rod('Saldo no fim de ' + rotMes(mes) + ' (caixa + o que ainda vence)', 0, true);
       const p2 = '<div class="pg">' + cab('Movimentação', 'Contas, recebimentos e faturas de cartão — ' + perTxt)
-        + '<table class="mov"><tr><th>Venc.</th><th>Efetivação</th><th>Movimento</th><th>Tipo</th><th class="r">Valor</th><th>Situação</th><th class="r">Saldo</th></tr>' + (linMov || '<tr><td colspan="7" class="vz">Nenhum movimento neste mês.</td></tr>') + rodMov + '</table>'
+        + '<table class="mov"><tr><th>Venc.</th><th>Efetivação</th><th>Movimento</th><th>Tipo</th><th class="r">Valor</th><th>Situação</th><th class="r">Saldo</th></tr>' + (pendMov + linMov || '<tr><td colspan="7" class="vz">Nenhum movimento neste mês.</td></tr>') + rodMov + '</table>'
         + '<div class="tot"><span>A pagar <b style="color:#c0392b">' + R$(ta) + '</b></span><span>Pago <b>' + R$(tp) + '</b></span><span>A receber <b style="color:#1e8449">' + R$(tr) + '</b></span><span>Recebido <b>' + R$(trr) + '</b></span></div></div>';
       // ── contas correntes e cartões ──
       const bcs = (d.bancos || []).map(b => { const ls = (d.extrato || []).filter(l => l.bancoId === b.id && l.data.slice(0, 7) === mes && !(b.saldoIniData && l.data <= b.saldoIniData)), ent = ls.filter(l => l.valor > 0).reduce((a, l) => a + l.valor, 0), sai = ls.filter(l => l.valor < 0).reduce((a, l) => a + l.valor, 0), ant = saldoBanco(d, b, somaMes(mes, -1)), sd = saldoBanco(d, b, mes); return { b, ent, sai, ant, sd }; }).filter(x => x.sd || x.ent || x.sai || x.ant || /./.test(x.b.conta || ''));
