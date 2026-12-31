@@ -195,16 +195,20 @@
       const meses = (typeof LUC_MESES !== 'undefined' && LUC_MESES) || ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
       const ach = []; (S.emps() || []).forEach(e => { let soc = []; try { soc = root.lucSocGet(e.eid) || []; } catch (x) {} soc.forEach(s => { if ((cpf && dig(s.doc) === cpf) || (!cpf && nm(s.nome) === nome)) ach.push({ e, s }); }); });
       if (!ach.length) { alert('Não encontrei esta pessoa como sócia em nenhuma empresa.'); return; }
-      D.bens = (D.bens || []).filter(x => !x.auto); D.isentos = (D.isentos || []).filter(x => !x.auto);
+      D.bens = (D.bens || []).filter(x => !x.auto); D.isentos = (D.isentos || []).filter(x => !x.auto); D.rendPJ = (D.rendPJ || []).filter(x => !x.auto);
+      // cadastro de sócios: nascimento, endereço, e-mail e CPF (só completa o que está vazio)
+      try { const rec = root.Socios && root.Socios.achar({ nome: (D.ident || {}).nome || (p && p.nome), doc: (D.ident || {}).cpf || (p && p.cpf) }); if (rec) { D.ident = D.ident || {}; if (!D.ident.nasc && rec.nascimento) D.ident.nasc = root.Socios.fmtData(rec.nascimento); if (!D.ident.endereco && rec.endereco) D.ident.endereco = [rec.endereco + (rec.numero ? ', ' + rec.numero : ''), rec.complemento, rec.bairro, (rec.cidade || '') + (rec.uf ? '/' + rec.uf : ''), rec.cep ? 'CEP ' + rec.cep : ''].filter(Boolean).join(' - '); if (!D.ident.email && rec.email) D.ident.email = rec.email; if (!D.ident.cpf && rec.doc) D.ident.cpf = rec.doc; } } catch (x) {}
       const resumo = [];
       ach.forEach(({ e, s }) => {
         const pctMes = (s.pct && (s.pct[ano + '-12'] != null ? s.pct[ano + '-12'] : s.pct[ano + '-01'])) || 0;
-        let div = 0; meses.forEach(m => { try { (root.lucGetMesData(e.eid, ano, m) || []).forEach(r => { if (r.sid === s.id) div += num(r.baixas); }); } catch (x) {} });
+        let div = 0; const porMes = []; meses.forEach(m => { try { (root.lucGetMesData(e.eid, ano, m) || []).forEach(r => { if (r.sid === s.id && num(r.baixas) > 0) { div += num(r.baixas); porMes.push(String(m).padStart(2, '0') + ': ' + fmt(num(r.baixas))); } }); } catch (x) {} });
         D.bens.push({ id: uid(), auto: true, grupo: '03', cod: '02', disc: 'Participação de ' + fmt(pctMes) + '% no capital de ' + e.nome + ' (informar o valor da participação no balanço)', cnpj: e.cnpj || '', anterior: 0, atual: 0 });
-        if (div > 0) D.isentos.push({ id: uid(), auto: true, cod: '09', benef: 'titular', fonte: e.nome, cnpj: e.cnpj || '', desc: 'Lucros e dividendos distribuídos em ' + ano + ' (conferir)', valor: r2(div) });
-        resumo.push(e.nome + ': ' + fmt(pctMes) + '% · dividendos ' + fmt(div));
+        if (div > 0) D.isentos.push({ id: uid(), auto: true, cod: '09', benef: 'titular', fonte: e.nome, cnpj: e.cnpj || '', desc: 'Lucros e dividendos distribuídos em ' + ano + ' (' + porMes.join('; ') + ')', valor: r2(div) });
+        let pb = 0, pi = 0, pr = 0; try { const pl = (S.g('luc_prolabore_' + ano + '_' + e.eid) || {})[s.id] || {}; Object.keys(pl).forEach(m => { pb += num(pl[m].b); pi += num(pl[m].i); pr += num(pl[m].r); }); } catch (x) {}
+        if (pb > 0) D.rendPJ.push({ id: uid(), auto: true, benef: 'titular', fonte: e.nome, cnpj: e.cnpj || '', rend: r2(pb), prev: r2(pi), irrf: r2(pr), decimo: 0, irrf13: 0 });
+        resumo.push(e.nome + ': ' + fmt(pctMes) + '% | dividendos ' + fmt(div) + ' | pro-labore ' + fmt(pb));
       });
-      grava(D); alert('Puxei ' + ach.length + ' empresa(s):\n' + resumo.join('\n') + '\n\nConfira os valores: o valor da participação em Bens e Direitos você informa.'); rr(); },
+      grava(D); alert('Puxei ' + ach.length + ' empresa(s):\n' + resumo.join('\n') + '\n\nCompletei também nascimento e endereço pelo Cadastro de Sócios, quando existiam. Confira os valores: o valor da participação em Bens e Direitos você informa.'); rr(); },
     pdf: async () => {
       try {
         if (!root.jspdf || !root.jspdf.jsPDF) { await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('não consegui carregar a biblioteca de PDF')); document.head.appendChild(sc); }); }
